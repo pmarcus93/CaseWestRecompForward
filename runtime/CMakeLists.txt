@@ -349,6 +349,7 @@ add_executable(cw_runtime
     cpu/fence_wait.cpp               # Case Zero part 107 (imported part 11): the Draw Thread fence wait parked on a futex — addresses re-derived here
     cpu/rumble_guest.cpp             # Case Zero part 108 (imported part 11): the rumble tick at 30 Hz (CW_RUMBLE_TICK_HZ) + the probe (CW_RUMBLE_TRACE) — addresses re-derived here
     cpu/havok_threads.cpp            # Case Zero part 118 (imported part 12): the Havok worker count (CW_HAVOK_WORKERS) — addresses re-derived here
+    cpu/ring_kick.cpp                # the guest's ring kick ends the walk's nap (CW_PUMP_WAKE); address re-derived here
     cpu/refresh_rate_sync.cpp        # the game's cached refresh rate follows a live cap change (CW_NO_REFRESH_SYNC=1); address re-derived here
     cpu/storage_device_button.cpp    # the console's storage device prompts stay hidden (CW_STORAGE_DEVICE_BUTTON=1 shows them)
     cpu/leaderboard_flush.cpp        # Case Zero 8f23fb6 (imported 2026-09-17): the PP board flush timer 360 s -> 2 s (CW_LEADERBOARD_FLUSH_S) + its trace — five addresses and both struct offsets re-derived here (board 0, not 1)
