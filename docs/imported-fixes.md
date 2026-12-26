@@ -2396,9 +2396,13 @@ dump waits for 2500 draws, not 7000.
 **Guest addresses:** none in the code. The tiling functions named in `docs/tile-once.md` were found in
 this image, and their code is the same as Case Zero's.
 
-**Checked:** build, `--smoke`, the three unit tests, `tools/pm4_tile_replay_diff_test.py`, the state
+**Checked without the game:** build, `--smoke`, the three unit tests, `tools/pm4_tile_replay_diff_test.py`, the state
 machine compiled alone, and the bench on saved runs.
 
-**Owed, all of it in the game:** whole frames dumped at the crowd, the title, Case 2-1 and two Bink
-movies must pass `--check`. Then runs with it on, the picture check, and speed. The default stays 0
-until then.
+**Measured in the game, 2026-12-26:** 115 tiled scenes from the crowd, the title, Case 2-1 and the New
+Game intro pass `--check`. With it on, crowd, title and Case 2-1 report 0 unexpected. On a paused scene
+2 of 921,600 pixels differ between the two ways, by at most 3 of 255, and poison 1 makes the right half
+magenta. `docs/tile-once.md` has the details.
+
+**Owed:** a scene with tile rects (none was met, so poison 2 broke nothing), the intro with it on, and
+speed. The default stays 0.

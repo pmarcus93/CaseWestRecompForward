@@ -1793,8 +1793,8 @@ inline uint32_t ConsumeFillerRun(Census& cs, const Source& fetch, uint32_t pos,
 //
 // OFF BY DEFAULT HERE. Imported from Case Zero (bc9a957, 43a46bb, a408dfc), whose 14 dumped
 // frames showed what follows. Case West's tiling driver is the same code instruction for
-// instruction (docs/tile-once.md has the addresses), but no whole Case West frame has been
-// dumped yet, so these are the claims to test here and not findings about this title:
+// instruction (docs/tile-once.md has the addresses), and 115 tiled scenes dumped from it at the
+// crowd, the title, Case 2-1 and the intro movie show the same:
 //   * the ring is SELECT(S0), list, SELECT(S1), the SAME list, SELECT(all), nothing else;
 //   * the second run stores nothing, interrupts nothing, and waits only on
 //     COHER_STATUS_HOST, which this executor completes instantly;
@@ -1835,7 +1835,7 @@ constexpr uint32_t TileSelect(uint32_t tile) { return (3u << (2 * tile)) | (tile
 static_assert(TileSelect(0) == kTile0Select && TileSelect(1) == kTile1Select);
 
 // THE RULES, as pure functions so the static_asserts can show each one rejecting the case it
-// exists for. Case Zero's dumped frames pass them all; Case West's are owed.
+// exists for. Case Zero's dumped frames and Case West's pass them all.
 constexpr uint32_t ScissorX(uint32_t corner) { return corner & 0x7FFF; }
 
 // A scene draw whose scissor still ends at column 640 was cut there by the driver (a scissor

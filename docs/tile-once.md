@@ -1,8 +1,7 @@
 # Drawing the tiled scene once (`CW_PM4_TILE_ONCE`)
 
-**State (2026-12-26): imported from Case Zero, OFF by default. No Case West frame has been
-checked yet.** The default stays 0 until whole dumped frames, Bink movies included, pass
-`tools/pm4_tile_replay_diff.py --check`.
+**State (2026-12-26): imported from Case Zero, OFF by default. It passes its checks at the
+crowd, the menus, Case 2-1 and the New Game intro movie.** It has no speed number yet.
 
 ## The idiom
 
@@ -102,14 +101,29 @@ three.
 * `crowd_bench.py`: four saved runs score as before. A `tile-once` run is scored when its arms
   differ and refused when they do not.
 
+## Measured in the game (2026-12-26, macOS, 30 fps cap, MSAA off)
+
+**Recorded frames.** 115 tiled scenes pass `--check`: the crowd, the title and menus, Case 2-1 with
+`809_monitors.bik`, and New Game with `800a_intro.bik`. Movie frames are tiled too, with no scene draws.
+A quiet scene is one buffer; in play it is two to four, and the held-back constants are applied after
+the last. The first version of `--check` compared registers after each buffer, so it failed 39 good
+scenes. It now compares at the end of the scene and also fails when a draw would see another value.
+
+**Drawn once.** Crowd, title and Case 2-1 with `=1` (not the intro): 0 unexpected, 0 clear changes, no faults. Only the
+first scene of each run was drawn per tile, as intended.
+
+**The picture.** Paused in the crowd area with `=80`, eight F9 captures, two per block. Two captures of
+one arm are identical. Between the arms 2 of 921,600 pixels differ, by at most 3 of 255, all in the
+left half. The depth buffer is identical. With poison 1 the right half is magenta and nearly every
+pixel differs, so the comparison can fail.
+
+**Not shown.** No tile rect appeared on any of these routes (`0 tile rects drawn at both origins`), so
+poison 2 broke nothing and that rule is still untested here. The paused view had no zombie in it.
+
 ## Owed
 
 30 fps cap, one run at a time. `CW_PM4_TILE_ONCE` must be off while dumping.
 
-1. **Dumps:** crowd, title and menus, Case 2-1 with `809_monitors.bik`, and the New Game intro
-   `800a_intro.bik`. `--check` must exit 0 on each. Exit 2 means nothing in it was tiled.
-2. **The change on:** the same places with `CW_PM4_TILE_ONCE=1`. `unexpected` must be 0.
-3. **The picture:** `CW_PM4_TILE_ONCE=80` on a paused scene, with F9 in both arms, comparing the
-   `snap` files. The pause menu hides the scene in the presented frame. Repeat with poison 1 and 2,
-   which must differ.
-4. **Speed:** `tools/crowd_bench.py tile-once`, uncapped, with the owner's approval.
+1. **Tile rects:** a place that has them, then poison 2.
+2. **The intro movie** with the change on.
+3. **Speed:** `tools/crowd_bench.py tile-once`, uncapped, with the owner's approval.
