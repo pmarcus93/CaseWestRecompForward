@@ -2406,3 +2406,56 @@ magenta. `docs/tile-once.md` has the details.
 
 **Owed:** a scene with tile rects (none was met, so poison 2 broke nothing), the intro with it on, and
 speed. The default stays 0.
+
+## §38: Late frames go out at once, and small CPUs are left unpinned (Case Zero #27, #28, #18), 2026-12-26
+
+| | |
+|---|---|
+| **From** | `98aeb20` (#28, late frames), `80c23b9` and `a332176` (#27, the wake), `c57f936` (#18, thread placement) |
+| **Change** | A frame that is late for the cap has its vblank brought forward. A ring kick ends the walk's nap, and on Windows a walk held for the vblank waits for that exact moment. A Windows PC with four or fewer performance cores gets no thread placement by default |
+| **Why** | The cap is two vblanks, and the title releases a frame only on one. At 30 fps a frame that needs 34 ms was held to 50 |
+| **Files** | `runtime/gpu/vd.cpp`, `runtime/gpu/pump_split.cpp`, `pump_split.h`, `runtime/cpu/ring_kick.cpp` (new), `runtime/cpu/thread_budget.cpp`, `runtime/CMakeLists.txt` |
+| **Control** | `CW_CAP_LATE`, `CW_PUMP_WAKE` (`2` is the kick alone), both `1` on Windows and `0` elsewhere, `N` of 16 or more alternates. `CW_GUEST_PIN=1` or `2` forces placement, `0` turns it off |
+| **Instruments** | `CW_PUMP_NAP_CENSUS=1` says what the walk's naps wait for. `CW_PUMP_NAP=1` naps by spinning, a bound and not a setting |
+
+**What differs from Case Zero:** the kick hook has its own file, because Case Zero's sits in a probe
+file that is not built here. `CW_PUMP_WAKE=0` and `CW_CAP_LATE=0` are logged on every platform, at the
+start. Case Zero turned late frames on for iPadOS later. That is not taken.
+
+**Guest addresses, found in this image:** the ring kick is `sub_825B6418` (Case Zero `828455C0`, all 319
+instructions match, one match only). It stores the write pointer at `+0x2ACC` and then in `0x7FC80714`,
+and no other code in the image writes that register. The swap scheduler is `sub_825BE690` (Case Zero
+`82841878`, 149 instructions, one match only). It is read, not hooked: it queues a late frame for the
+next tick, which is what the change relies on. Threads are still bound by identity (§13).
+
+**How it meets present pacing (§31).** The two work at different points. The early vblank decides when
+the title may go on. Present pacing decides which screen refresh shows the frame. No code is shared.
+- **On time:** nothing changes. The rule needs a frame due on the very next tick and a whole cap period
+  since the last release.
+- **Now and then late:** the next frames start sooner, so fewer refreshes are missed. Present pacing may
+  read the late frames as a sign to wait longer, which adds some delay.
+- **Always slower than the cap:** frames come at their own pace and no longer in whole vblanks. The
+  frame rate goes up. On a 120 Hz screen the frames then stay for 4 or 5 refreshes in turn, where before
+  they could all stay for 6. Faster, but less even.
+- **VSync off or cap OFF:** pacing is not used with VSync off, and the early vblank still works. With
+  the cap OFF the early vblank does nothing.
+
+An early vblank also moves the ones after it, so the title counts a few more of them in a second. With
+the cap OFF it already gets one every millisecond.
+
+These cases come from a small simulation of the title's rule, this file's pacing code and a 120 Hz
+screen. They are not measurements of the game.
+
+**Checked:** build on macOS, `--smoke`, and the three unit tests. The Windows parts were not compiled.
+Case Zero measured the gain on Windows only, and says Linux and macOS are still to be measured.
+
+**Measured in the game, 2026-12-26, M4 Pro, 30 fps cap, MSAA off:** no gain, because this Mac is almost
+never late at that cap. Five runs, no fault and no missing shader.
+- **Title, fullscreen, in front, 120 Hz:** frames held for exactly four refreshes 100.0% with
+  `CW_CAP_LATE=0` and 99.9% with `1`, one run each. The early vblank came 2 times in 4,096.
+- **Crowd:** `CW_CAP_LATE=120`, `CW_PUMP_WAKE=2`, and both at `1`. Median 33.3 ms and 99th percentile
+  33.5 ms in all three.
+
+So the rule leaves frames that are on time alone. What it does for late ones is not shown here.
+
+**Owed:** a machine that misses the cap, a Windows build, and a run on a PC with four performance cores.
