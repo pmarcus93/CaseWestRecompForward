@@ -109,7 +109,7 @@ A quiet scene is one buffer; in play it is two to four, and the held-back consta
 the last. The first version of `--check` compared registers after each buffer, so it failed 39 good
 scenes. It now compares at the end of the scene and also fails when a draw would see another value.
 
-**Drawn once.** Crowd, title and Case 2-1 with `=1` (not the intro): 0 unexpected, 0 clear changes, no faults. Only the
+**Drawn once.** Crowd, title, Case 2-1 and New Game with its intro movie, with `=1`: 0 unexpected, 0 clear changes, no faults. Only the
 first scene of each run was drawn per tile, as intended.
 
 **The picture.** Paused in the crowd area with `=80`, eight F9 captures, two per block. Two captures of
@@ -125,5 +125,4 @@ poison 2 broke nothing and that rule is still untested here. The paused view had
 30 fps cap, one run at a time. `CW_PM4_TILE_ONCE` must be off while dumping.
 
 1. **Tile rects:** a place that has them, then poison 2.
-2. **The intro movie** with the change on.
-3. **Speed:** `tools/crowd_bench.py tile-once`, uncapped, with the owner's approval.
+2. **Speed:** `tools/crowd_bench.py tile-once`, uncapped, with the owner's approval.

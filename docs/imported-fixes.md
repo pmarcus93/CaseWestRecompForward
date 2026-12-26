@@ -2400,12 +2400,12 @@ this image, and their code is the same as Case Zero's.
 machine compiled alone, and the bench on saved runs.
 
 **Measured in the game, 2026-12-26:** 115 tiled scenes from the crowd, the title, Case 2-1 and the New
-Game intro pass `--check`. With it on, crowd, title and Case 2-1 report 0 unexpected. On a paused scene
+Game intro pass `--check`. With it on, all four report 0 unexpected. On a paused scene
 2 of 921,600 pixels differ between the two ways, by at most 3 of 255, and poison 1 makes the right half
 magenta. `docs/tile-once.md` has the details.
 
-**Owed:** a scene with tile rects (none was met, so poison 2 broke nothing), the intro with it on, and
-speed. The default stays 0.
+**Owed:** a scene with tile rects (none was met, so poison 2 broke nothing), and speed.
+The default stays 0.
 
 ## §38: Late frames go out at once, and small CPUs are left unpinned (Case Zero #27, #28, #18), 2026-12-26
 
