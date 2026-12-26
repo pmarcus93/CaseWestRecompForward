@@ -96,7 +96,7 @@ three.
 
 ## Checked without the game
 
-* `tools/pm4_tile_replay_diff_test.py`: 13 made-up frames. 3 must not fail and 10 must, one per rule.
+* `tools/pm4_tile_replay_diff_test.py`: 17 made-up frames. 4 must not fail and 13 must.
 * The state machine of `pm4.cpp`, compiled alone with made-up scenes: first scene per tile, then
   once; bands never commit; a foreign buffer, a third tile and a changing clear turn it off.
 * `crowd_bench.py`: four saved runs score as before. A `tile-once` run is scored when its arms

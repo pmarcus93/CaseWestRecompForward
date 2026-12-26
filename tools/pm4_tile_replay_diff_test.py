@@ -51,20 +51,26 @@ def reg(index, value):
     return (0x2D, (0x00040000 | (index - 0x2000), value))
 
 
-def scene(first=COLUMNS, extra=(), selects=(T0, T1, ALL), second=None):
-    """One frame. `extra` packets go in before the resolves; (tiles, op, body), tiles as bins."""
+def scene(first=COLUMNS, extra=(), selects=(T0, T1, ALL), second=None, last=(), split=0):
+    """One frame. `extra` packets go in before the resolves and `last` ones after them;
+    (tiles, op, body), tiles as bins. `split` = the packets in the first of two buffers."""
     draw = (0x22, (0, 0x00030004))
     packets = [(3, 0x2D, first), (0xC, 0x2D, RIGHT),
                (0xF, *reg(0x2206, 0x43F)), (0xF, *reg(0x2208, 4)), (0xF, *draw), (0xF, *draw),
                *extra,
                (3, 0x2D, first), (0xC, 0x2D, RIGHT),
                (0xF, *reg(0x2208, 6)), (3, *reg(0x2319, 0x1000)), (0xC, *reg(0x2319, 0x1080)),
-               (3, *draw), (0xC, *draw), (0xF, *reg(0x2208, 4))]
+               (3, *draw), (0xC, *draw), (0xF, *reg(0x2208, 4)), *last]
     f = Frame()
     for i, select in enumerate(selects):
         f.packet(0, 0x100 + i * 8, 0x62, (select,))
         if select != ALL:
-            f.buffer(0xA0000, select, packets if i == 0 or second is None else second(packets))
+            run = packets if i == 0 or second is None else second(packets)
+            if split:
+                f.buffer(0xA0000, select, run[:split])
+                f.buffer(0xB0000, select, run[split:])
+            else:
+                f.buffer(0xA0000, select, run)
     f.packet(0, 0x200, 0x64, (0,))
     return b"".join(f.out)
 
@@ -99,6 +105,15 @@ CASES = [
      "wait on memory"),
     ("a body that changed", scene(second=lambda p: p[:4] + [(0xF, 0x22, (0, 0x00090004))] + p[5:]),
      1, "body changed"),
+    ("a scene split over two buffers", scene(split=5), 0, "2 buffers"),
+    # Set after the first draws, so the second run starts with the value and the first did not.
+    ("a value the first draws did not see", scene(extra=[(0xF, *reg(0x2200, 7))]), 1,
+     "a draw sees another value"),
+    ("the same, set in the second of two buffers", scene(extra=[(0xF, *reg(0x2200, 7))], split=5),
+     1, "a draw sees another value"),
+    # Both runs reset the window at the end; applying the held-back one afterwards undoes it.
+    ("a held-back constant that is overwritten", scene(last=[(0xF, *reg(0x2080, 0))], split=5), 1,
+     "left wrong after the scene"),
 ]
 
 

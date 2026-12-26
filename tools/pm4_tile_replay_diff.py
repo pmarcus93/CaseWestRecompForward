@@ -195,6 +195,30 @@ def reg_writes(p):
     return None
 
 
+# The registers the second run may hold differently while it draws: its own window, its
+# resolve destination, and the last event written, which no draw reads.
+OWN = {OFFSET, TL, BR, COPY_BASE, 0x21F9}
+CONST_BANK = {0: 0x4000, 1: 0x4800, 2: 0x4900, 3: 0x4908, 4: 0x2000}
+
+
+def touched(p):
+    """The registers a packet writes, as a range (constants of every bank included)."""
+    w = words(p.body)
+    if p.header >> 30 == 0:
+        first, count = p.header & 0x7FFF, 1 if p.header & 0x8000 else len(w)
+    elif p.op == 0x2D and w:
+        first, count = CONST_BANK.get((w[0] >> 16) & 0xFF, 0x2000) + (w[0] & 0x7FF), len(w) - 1
+    elif p.op == 0x2F and len(w) >= 3:
+        first, count = CONST_BANK.get((w[1] >> 16) & 0xFF, 0x4000) + (w[1] & 0x7FF), w[2] & 0xFFF
+    elif p.op in (0x55, 0x56) and w:
+        first, count = w[0] & 0xFFFF, len(w) - 1
+    elif p.op in (0x46, 0x58, 0x59, 0x5A):
+        first, count = 0x21F9, 1
+    else:
+        return range(0)
+    return range(first, first + count)
+
+
 def scenes(skeleton):
     """Split a frame at its ring-level selects: (first runs, second runs, stray, next)."""
     out, scene = [], None
@@ -219,7 +243,7 @@ def scenes(skeleton):
 def check_scene(scene):
     """The list of rules this scene breaks, and what it held."""
     first, second, stray, after, phase = scene
-    bad, held = [], collections.Counter()
+    bad, held = [], collections.Counter({"buffers": len(first)})
     if phase == 0:
         return ["no second run"], held
     if after == TILE2:
@@ -228,6 +252,10 @@ def check_scene(scene):
         bad.append("the two runs execute different buffers")
     bad += ["ring-level %s inside the scene" % describe(p) for p in stray]
     columns = False
+    # The driver splits a busy scene over several buffers, and the held-back constants are
+    # applied once, after the last of them. So the registers are compared at the end of the
+    # scene, and a difference in the middle of it counts when a draw both runs make sees it.
+    deferred, end, want, differ = [], None, None, None
     for a, b in zip(first, second):
         if not (a.before and a.after and b.after):
             bad.append("%08X: no register file around the buffer" % a.addr)
@@ -235,13 +263,22 @@ def check_scene(scene):
         if [(p.va, p.header) for p in a.packets] != [(p.va, p.header) for p in b.packets]:
             bad.append("%08X: the runs walk different packets" % a.addr)
             continue
-        regs, deferred = list(words(a.before)), []
+        regs = list(words(a.before))
+        if differ is None:
+            differ = {i for i, (x, y) in enumerate(zip(regs, words(b.before))) if x != y}
         for p, q in zip(a.packets, b.packets):
             if p.body != q.body and p.op != 0x60:
                 bad.append("body changed: " + describe(p))
             if p.mem != q.mem and p.mem is not None and q.mem is not None:
                 bad.append("constants in memory changed: " + describe(p))
             both = not p.skipped and not q.skipped
+            if both and p.op in DRAWS:
+                for i in sorted(differ - OWN):
+                    bad.append("a draw sees another value in the second run: " + reg_name(i))
+            if both and p.body == q.body:
+                differ.difference_update(touched(p))
+            elif not (p.skipped and q.skipped):
+                differ.update(touched(p))
             # A register wait completes at once and may repeat; these may not.
             stores = p.op in (0x21, 0x3D, 0x3E, 0x45, 0x54, 0x5A, 0x64) or \
                 (p.op in (0x46, 0x58, 0x59) and len(p.body) >= 12)
@@ -282,15 +319,15 @@ def check_scene(scene):
                     bad.append("only the second tile runs: " + describe(p))
             if not (p.skipped and q.skipped) and p.op == 0x2B:
                 held["inline shaders"] += 1
+        end, want = list(words(a.after)), words(b.after)
+    if end:
         # Skipping the second run leaves the first one's registers plus those constants.
-        end = list(words(a.after))
         for at, values in deferred:
             end[at:at + len(values)] = values
-        want = words(b.after)
         wrong = [i for i in range(len(end)) if end[i] != want[i]]
         if wrong:
-            bad.append("%08X: %d registers left wrong, first %s" %
-                       (a.addr, len(wrong), reg_name(wrong[0])))
+            bad.append("%d registers left wrong after the scene, first %s" %
+                       (len(wrong), reg_name(wrong[0])))
     if not columns:
         bad.append("the first tile never set its scissor to 0..640")
     return bad, held
