@@ -2376,3 +2376,29 @@ swapchains for one switch, down from about 55.
 before. The last size was right both times, and the game stayed at 30 fps with no faults.
 
 **Owed:** dragging the window's edge.
+
+## §37: The tiled scene can be drawn once, off by default (Case Zero's `tile-once`), 2026-12-26
+
+| | |
+|---|---|
+| **From** | `a4ef12a` (stream dump and replay diff), `bc9a957`, `43a46bb`, `a408dfc` (the change), `359a346` (log wording and the bench's reading of the log; not its new default) |
+| **Change** | The first of the two tile runs is drawn at full width and the second is skipped |
+| **Why** | The second run repeats the whole scene's draws. Case Zero measured 43% fewer draws at its crowd; no number exists here |
+| **Files** | `runtime/gpu/pm4.cpp`, `pm4.h`, `pump_split.cpp`, `pump_split.h`, `vk_renderer.cpp`, `vk_renderer.h`, `runtime/main.cpp`, `tools/pm4_tile_replay_diff.py`, `tools/crowd_bench.py` |
+| **Control** | `CW_PM4_TILE_ONCE=1` turns it on, `0` or unset is the old way, `N` alternates. The log names the side |
+| **Record** | `docs/tile-once.md` |
+
+**What differs from Case Zero:** it is off by default. A scene in three bands is refused, because this
+title has that layout and Case Zero's rules would lose the middle band without a word. Poison 1 clears
+to the opposite depth, because this title clears to 0.0. The replay diff has a `--check` verdict. The
+dump waits for 2500 draws, not 7000.
+
+**Guest addresses:** none in the code. The tiling functions named in `docs/tile-once.md` were found in
+this image, and their code is the same as Case Zero's.
+
+**Checked:** build, `--smoke`, the three unit tests, `tools/pm4_tile_replay_diff_test.py`, the state
+machine compiled alone, and the bench on saved runs.
+
+**Owed, all of it in the game:** whole frames dumped at the crowd, the title, Case 2-1 and two Bink
+movies must pass `--check`. Then runs with it on, the picture check, and speed. The default stays 0
+until then.
