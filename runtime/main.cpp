@@ -61,6 +61,7 @@ extern "C" int __llvm_profile_write_file(void) __attribute__((weak));
 #else
 static int (*const __llvm_profile_write_file)(void) = nullptr;
 #endif
+#include "gpu/pm4.h"
 #include "gpu/shader_prebuild.h"
 #include "gpu/shader_translator.h"
 #include "gpu/vk_renderer.h"
@@ -531,6 +532,7 @@ int main(int argc, char** argv)
                     key.c_str(), val.c_str(), key.c_str());
         }
     }
+    Pm4_ReadTileOnceEnv();
 
 #if defined(__APPLE__)
     // MOLTENVK ENCODES ON ITS OWN QUEUE (Case Zero a35f13f). By default MoltenVK turns the
