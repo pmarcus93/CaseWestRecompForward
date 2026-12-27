@@ -21,6 +21,7 @@
 
 #include <xbox.h>
 
+#include "../cpu/ab_arm.h"
 #include "../cpu/chain_stats.h"
 #include "../cpu/refresh_rate_sync.h"
 #include "../cpu/guest_thread.h"
@@ -768,6 +769,7 @@ void GraphicsInterruptPump()
             Pm4_SetRptrPublishSlot(noMidwalk ? 0 : g_rptrWriteback.load());
             const uint32_t kickedWptr = LoadKickedWptr(base, userData);
             const uint64_t tWalk = NowNs();
+            split::ClearHeld();   // what the walk is held at is what THIS walk finds
             g_pumpWalkStartNs.store(tWalk, std::memory_order_relaxed);
             const uint32_t cursor = Pm4_Execute(base, kickedWptr);
             g_pumpWalkStartNs.store(0, std::memory_order_relaxed);
@@ -1128,6 +1130,14 @@ void GraphicsInterruptPump()
         const uint64_t tIsr = NowNs();
         func(threadContext.ppcContext, base);
         g_pumpIsrNs.fetch_add(NowNs() - tIsr, std::memory_order_relaxed);
+
+        // CW_VBLANK_REWALK (on; =0 is the control) — walk again at once after a vblank. This ISR is what releases
+        // the WAIT_REG_MEM a finished frame is held at, but the walk above ran BEFORE it: the
+        // loop went back to sleep still held, and with the wait marked "released by the
+        // vblank" it slept for the NEXT one, a whole period late, once a frame.
+        static const ab::Arm rewalk("CW_VBLANK_REWALK", 1);
+        if (rewalk.Get())
+            skipSleep = true;
 
         // The proof that CW_CAP_LATE acts, and how often: rare in a scene that makes the cap.
         if (lateTicks && ticks % 4096 == 0)
