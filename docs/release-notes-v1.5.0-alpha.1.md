@@ -14,7 +14,6 @@ Before publishing:
 
 - Have someone start the Linux and Steam Deck files on a real machine, and correct what the text says about them.
 - Date the section in `CHANGELOG.md`.
-- Point the README's install steps at this release, and say there how to report a problem.
 - Turn on GitHub Issues, or change the last section below.
 - Try moving the `assets` folder over from v1.1.2. If it works, say so under "Coming from v1.1.2".
 - Correct the text with what the playthrough shows.

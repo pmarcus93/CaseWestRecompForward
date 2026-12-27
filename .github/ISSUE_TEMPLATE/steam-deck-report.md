@@ -1,14 +1,14 @@
 ---
 name: Steam Deck report
-about: The game on a Steam Deck (Linux build or Windows build under Proton)
+about: The game on a Steam Deck
 title: "[Deck] "
 labels: steam-deck
 ---
 
-<!-- docs/steam-deck-testing.md says what to run and where the files are. -->
+<!-- The README.md in the download says what to run and where the files are. -->
 
-**Which build:** Linux AppImage / Linux tar.zst / Windows zip under Proton (version: )
-**Release version:** v1.0.
+**Which download:** Steam Deck / Linux AppImage / Linux tar.zst
+**Release version:** v1.5.0-alpha.
 **SteamOS version (Settings → System):**
 **Desktop Mode or Game Mode:**
 
@@ -19,7 +19,6 @@ from the window title if it got that far):
 **Attach:**
 - [ ] `cw_diag.txt` (from `--diag`) or its output pasted below
 - [ ] `cw_runtime.log` (beside the game's `assets/` folder, or beside the `.AppImage`)
-- [ ] for Proton: `~/steam-<appid>.log` with `PROTON_LOG=1 %command%` set
 
 ```
 paste --diag output here

@@ -117,6 +117,9 @@ All of these are environment variables — run e.g. `CW_FPS_CAP=30 ./cw_runtime`
 Defaults for a shipped build come from `cw_defaults.env` next to the executable (a
 plain text file you can edit); anything you set in the environment overrides it.
 
+**Mods that add zombie types** can crash the game unless you set `CW_ZOMBIE_HEAP_GROWTH_MB=16`,
+which gives them more memory. Add it as a line in `cw_defaults.env`.
+
 **Wrong-looking or missing graphics** — try these one at a time, and if one fixes it,
 please report that along with your GPU and driver:
 

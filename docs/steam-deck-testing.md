@@ -1,5 +1,8 @@
 # Testing on the Steam Deck — what to try, and what to send back
 
+**This page is about the original v1.0 and v1.1 builds.** From 1.5.0-alpha.1, use the
+`README.md` in the Steam Deck download.
+
 Nobody on this project owns a Steam Deck, and this game has never been run on one.
 
 What is known for certain is one cause: **v1.0.0's Linux build was linked on Fedora 44

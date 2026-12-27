@@ -80,6 +80,9 @@ On Windows and Linux you can also add them to `cw_defaults.env`, next to the exe
 per line. The environment overrides it. Do not edit that file on a Mac: it is inside the app,
 and changing it breaks the app's signature.
 
+**Mods that add zombie types** can crash the game unless you set `CW_ZOMBIE_HEAP_GROWTH_MB=16`,
+which gives them more memory. Set it in one of the ways above.
+
 **Wrong-looking or missing graphics** — try these one at a time, in this order, and
 if one fixes it, please report that along with your GPU and driver:
 
