@@ -224,14 +224,15 @@ static void Values()
     Load("");
     c = At(Row::PerfPanelCorner, m);
     Check(Press(kRight, m, c).changed == Row::Count && Press(kY, m, c).changed == Row::Count &&
-              Look(Row::PerfPanelCorner, m, c).idle && Saved("perf_panel_corner=0"),
+              Look(Row::PerfPanelCorner, m, c).idle && Saved("perf_panel_corner=2"),
           "with the performance panel off its options are grey and do nothing");
     Env("CW_PACING_GRAPH", "1");
     Check(!Look(Row::PerfPanelCorner, m, c).idle, "CW_PACING_GRAPH counts as on");
     Env("CW_PACING_GRAPH", nullptr);
     Load("perf_panel=1\n");
-    Check(Value(Row::PerfPanelCorner, m) == "TOP LEFT" && Value(Row::PerfPanelOpacity, m) == "100%",
-          "the performance panel starts where it always was, solid");
+    Check(Value(Row::PerfPanelCorner, m) == "BOTTOM LEFT" &&
+              Value(Row::PerfPanelLayout, m) == "HORIZONTAL" && Value(Row::PerfPanelOpacity, m) == "100%",
+          "the performance panel starts bottom left, side by side and solid");
     c = At(Row::PerfPanelOpacity, m);
     Press(kLeft, m, c);
     Check(Saved("perf_panel_opacity=70"), "one step down is 70%");
@@ -239,21 +240,22 @@ static void Values()
     Press(kLeft, m, c);
     Check(Saved("perf_panel_opacity=50"), "then 50%, where it stops");
     c = At(Row::PerfPanelCorner, m);
-    Press(kLeft, m, c);
-    Check(Saved("perf_panel_corner=3") && Value(Row::PerfPanelCorner, m) == "BOTTOM RIGHT",
+    Press(kRight, m, c);
+    Press(kRight, m, c);
+    Check(Saved("perf_panel_corner=0") && Value(Row::PerfPanelCorner, m) == "TOP LEFT",
           "the corners go round");
     c = At(Row::PerfPanelLayout, m);
-    Check(Value(Row::PerfPanelLayout, m) == "VERTICAL" && (Press(kRight, m, c), true) &&
-              Saved("perf_panel_wide=1") && Value(Row::PerfPanelLayout, m) == "HORIZONTAL",
-          "and its parts go side by side");
-    Load("perf_panel=1\nperf_panel_corner=2\nperf_panel_wide=1\nperf_panel_opacity=50\n");
+    Check((Press(kRight, m, c), true) && Saved("perf_panel_wide=0") &&
+              Value(Row::PerfPanelLayout, m) == "VERTICAL",
+          "and its parts go one under the other");
+    Load("perf_panel=1\nperf_panel_corner=1\nperf_panel_wide=0\nperf_panel_opacity=50\n");
     Settings_SetFov(3);
     const std::string four = ReadAll(g_file);   // as the setting above wrote it
     Load("");
     std::ofstream(g_file, std::ios::binary) << four;
     Settings_Load(g_file.string());
-    Check(Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::BottomLeft &&
-              Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 50 && Settings_Fov() == 3,
+    Check(Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::TopRight &&
+              !Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 50 && Settings_Fov() == 3,
           "all four are saved and come back");
     for (int t = 0; t < int(Tab::Count); ++t)
         Check(int(Rows(Tab(t), m).size()) <= kLauncherRows, "the launcher has room for tab " +
@@ -316,8 +318,8 @@ static void Values()
                Settings_Fov() == -3 && Settings_CrowdLodX10() == 5 &&
                Settings_ShadowBiasX100() == 100 && Settings_MouseSens() == 8 &&
                Settings_Language() == 5 && Settings_PadLayout() == CzPadLayout::Auto &&
-               !Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::TopLeft &&
-               !Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 100;
+               !Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::BottomLeft &&
+               Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 100;
     };
     Check(kept(), "an old settings file loads with every value kept");
     const auto written = fs::last_write_time(g_file);

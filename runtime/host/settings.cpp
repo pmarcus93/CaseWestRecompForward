@@ -74,8 +74,8 @@ struct State
                                 // launcher is its home (part 11, from CZ part 99).
     CzPadLayout padLayout = CzPadLayout::Auto;
     bool perfPanel = false;
-    CzPanelCorner perfPanelCorner = CzPanelCorner::TopLeft;
-    bool perfPanelWide = false;
+    CzPanelCorner perfPanelCorner = CzPanelCorner::BottomLeft;   // top left is the health bar
+    bool perfPanelWide = true;
     int perfPanelOpacity = 100;
 };
 

@@ -2682,6 +2682,8 @@ which are grey while it is off. Keys: `perf_panel`, `perf_panel_corner`, `perf_p
 
 **What differs from Case Zero:**
 
+* It starts bottom left with its two parts side by side. Case Zero's top left covers this game's level and
+  health display.
 * A reading this machine cannot give says N/A. Case Zero says NO DATA for a thread and leaves out the others.
 * This title never names its threads. The panel and the counters find Main Thread and Draw Thread through the
   bindings by identity in `guest_thread.cpp`. Other guest threads show their id in hex.
