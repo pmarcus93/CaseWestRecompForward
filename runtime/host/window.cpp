@@ -1650,15 +1650,16 @@ void Shutdown(const char* why)
     // increment them), and the one session that most needs the numbers — a long
     // operator play session — is exactly the one that ends by closing the window.
     ::VkRenderer_DumpStats();
-    // Same reasoning, same path: the operator play session is the run most likely to
-    // reach a function the title only calls somewhere unusual, and it is the run that
-    // ends here rather than through main.
-    ::GapProbe_Report();
-    ::FeProbe_Report();
     // PART 71: and write the pipeline cache back, HERE rather than inside DumpStats —
     // see the header comment on why. This is the normal quit path, so it is the one that
     // actually has to fire for the next launch to be warm.
     ::VkRenderer_SavePipelineCache();
+    // Same reasoning, same path: the operator play session is the run most likely to
+    // reach a function the title only calls somewhere unusual, and it is the run that
+    // ends here rather than through main.
+    // After the cache: these read guest memory, and a fault in them must not cost it.
+    ::GapProbe_Report();
+    ::FeProbe_Report();
     fflush(nullptr);
     LogFile::Flush(2000); // the log file's tail, before an exit that skips every destructor
     // And XenonLive's queued writes, for the same reason and on the same road:

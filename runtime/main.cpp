@@ -748,9 +748,9 @@ int main(int argc, char** argv)
             fprintf(stderr, "\n[host] signal %d — dumping renderer counters and exiting.\n",
                     s);
             ::VkRenderer_DumpStats();
-            ::GapProbe_Report();
-            ::FeProbe_Report();
             ::VkRenderer_SavePipelineCache();
+            ::GapProbe_Report();   // these two read guest memory: after the cache
+            ::FeProbe_Report();
             // A PGO-instrumented build (-DCW_PPC_PGO=generate, part 116) writes its
             // profile from an atexit hook, and _Exit skips those — so the first
             // profiling run produced a 0-byte .profraw. The symbol is weak: absent in
