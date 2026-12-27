@@ -5875,9 +5875,15 @@ struct Renderer
     // one it meant by its own FORMAT: `k_24_8` and `k_24_8_FLOAT` are depth surfaces.
     std::unordered_map<uint32_t, Snapshot> snapshots;
     std::deque<RetiredImage> retired;   // see RetiredImage
-    // 2D texture slots whose image was replaced, with the frame that happened in: reusable
-    // on the same terms as a retired image.
-    std::deque<std::pair<uint64_t, uint32_t>> retiredSlots;
+    // Texture slots that lost their image while a frame was being recorded: the image was
+    // replaced, or it never got built. Reusable on the same terms as a retired image.
+    struct RetiredSlot
+    {
+        uint64_t frame;
+        uint32_t slot;
+        bool isCube;
+    };
+    std::deque<RetiredSlot> retiredSlots;
     uint32_t nextTextureSlot = 1; // slot 0 is the dummy
     // Descriptor set 2 is its OWN unbounded array of TextureCube views, so it has its own
     // slot space. Sharing `nextTextureSlot` would work but would waste the sparser heap's
@@ -11247,12 +11253,13 @@ void RetireImage(Image& im)
 void DrainRetiredImages()
 {
     while (!R->retiredSlots.empty() &&
-           R->retiredSlots.front().first + R->framesInFlight + 1 <= R->frame)
+           R->retiredSlots.front().frame + R->framesInFlight + 1 <= R->frame)
     {
         // Off the image before the image is destroyed below, then free for the next texture.
-        BindDummyTextureSlot(false, 1, R->retiredSlots.front().second);
-        R->freeTextureSlots.push_back(R->retiredSlots.front().second);
+        const Renderer::RetiredSlot s = R->retiredSlots.front();
         R->retiredSlots.pop_front();
+        BindDummyTextureSlot(s.isCube, s.isCube ? 3u : 1u, s.slot);
+        (s.isCube ? R->freeCubeSlots : R->freeTextureSlots).push_back(s.slot);
     }
     while (!R->retired.empty() &&
            R->retired.front().retireFrame + R->framesInFlight + 1 <= R->frame)
@@ -12678,6 +12685,18 @@ void DecodeTextureCore(TexUploadWork& w)
                   w.decGuardNs + w.decImageNs;
 }
 
+// A texture decoded on a worker that cannot be used after all. This frame's draws already
+// name its slot, so the slot shows the dummy now and is free again once they are done. The
+// worker may have built the image; no table entry owns it, so it must be given up here.
+void DropFailedTexture(TexUploadWork& w)
+{
+    const bool isCube = w.layers == 6;
+    BindDummyTextureSlot(isCube, w.shaderDim, w.slot);
+    RetireImage(w.image);
+    R->retiredSlots.push_back({ R->frame, w.slot, isCube });
+    TexGenBump();   // the memo would go on handing out the slot
+}
+
 void TexStage_Enqueue(TexUploadWork* w, VkDeviceSize stagingAt);
 void TexStage_WaitAll();
 
@@ -12933,7 +12952,7 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         if (!noRebuild)
         {
             COUNT("texture: image rebuilt, the new chain has another length");
-            R->retiredSlots.push_back({ R->frame, cached->slot });
+            R->retiredSlots.push_back({ R->frame, cached->slot, false });
             g_texLiveBytes -= cached->image.bytes;
             RetireImage(cached->image);
             if (!g_flatCacheOff)
@@ -13023,10 +13042,7 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         Count(isCube ? "texture: CUBE larger than the staging buffer"
                      : "texture: larger than the staging buffer");
         if (w.preallocated)
-        {
-            BindDummyTextureSlot(isCube, w.shaderDim, w.slot);
-            return w.slot;
-        }
+            DropFailedTexture(w);
         return 0;
     }
 
@@ -13354,7 +13370,7 @@ void FinalizePendingTextures()
         if (w.decodeFailed || w.imageFailed)
         {
             FlushDecodeWork(w);
-            BindDummyTextureSlot(w.layers == 6, w.shaderDim, w.slot);
+            DropFailedTexture(w);
             Count("texture: async decode/image failed — slot bound to dummy");
         }
         else
