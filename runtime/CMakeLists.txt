@@ -642,7 +642,9 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    # ole32    — COM, for the open-file window (host/file_picker.cpp) and the sound outputs
+    #            (audio/audio_route_win.cpp).
+    target_sources(cw_runtime PRIVATE audio/audio_route_win.cpp)
     target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
@@ -871,3 +873,9 @@ target_include_directories(refresh_caps_test PRIVATE host)
 # alignment, merging, and when an empty block is given back. Exit 1 = a check failed.
 add_executable(image_blocks_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/image_blocks_test.cpp)
+
+# THE SOUND OUTPUT'S CHECK (tools/audio_route_test.cpp): which output is used on Windows when a
+# game controller is the default one. The choice only, not the Windows calls. Exit 1 = failed.
+add_executable(audio_route_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/audio_route_test.cpp)
+target_include_directories(audio_route_test PRIVATE audio)

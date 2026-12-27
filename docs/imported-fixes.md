@@ -2904,3 +2904,30 @@ ran 11,680 jobs under the thread, address and undefined behaviour sanitizers wit
 
 **Owed:** a run under the validation layer with synchronization checks, a loading screen on both sides, Windows and
 Linux.
+
+## §YY: The game's sound stays out of a DualSense on Windows (Case Zero #53: `e66cdbc`), 2026-12-27
+
+**Not built and not run on Windows.** The Windows calls are Case Zero's and were tested there.
+
+| | |
+|---|---|
+| **Change** | While the default output is a PlayStation pad, the game plays through another output of the computer. Any other default is followed as before. The Windows setting is not changed |
+| **Why** | A DualSense on a USB cable is also a sound card. Windows can make it the default output, and then the game is silent |
+| **Files** | `runtime/audio/audio_route_win.cpp`, `audio_route_win.h` and `audio_route_pick.h` (new), `audio_out.cpp`, `runtime/CMakeLists.txt`, `tools/audio_route_test.cpp` (new) |
+| **Guest addresses** | None |
+| **Control** | `CW_PAD_SPEAKER=1`: the pad gets the sound, which also serves headphones plugged into it |
+
+The output is checked once a second, so a pad connected during play is noticed. The log says
+`[audio] the default output is a controller; using '...'`.
+
+**What differs from Case Zero:** the choice of an output is in a file of its own without Windows calls, so it can be
+tested anywhere. The iPad code is not taken. On other systems only the text of the `[audio] output open` line changes.
+
+**Measured by Case Zero, not here:** with the pad as the default output, sound reached only the pad with the control
+and only the speakers without it. The pad was connected before the start.
+
+**Checked, on a Mac:** `audio_route_test` passes, and fails with either of two faults put in on purpose. The code that
+changes the output during play ran with SDL's silent driver and invented answers from Windows: it moved to the other
+output, kept it when SDL did not know a name, and went back to the default. The game builds and passes `--smoke`.
+
+**Owed:** a Windows build, then a DualSense on USB, connected before the start and during play, on both sides.
