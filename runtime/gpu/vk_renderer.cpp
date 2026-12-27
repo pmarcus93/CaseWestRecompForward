@@ -3,6 +3,7 @@
 #include "../cpu/ab_arm.h"
 
 #include "guard_fold.h"
+#include "image_blocks.h"
 #include "pm4.h"
 #include "pump_split.h"   // part 117: the draw context under the two-core pump
 #include "pump_stats.h"
@@ -16,6 +17,7 @@
 #include "gamma_ramp_spv.h" // CW_VK_GAMMA_RAMP=1 (the DC_LUT display ramp, OFF by default)
 #include "panel_blend_spv.h"
 #include "xenos.h"
+#include "../host/memory_log.h"
 #include "../kernel/xlive_overlay_glue.h"
 #include "../host/bug_report.h"
 #include "../host/host_paths.h"
@@ -180,9 +182,9 @@ constexpr uint32_t kPsConstBytes = 256 * 16;
 //
 // It was 4096 with the comment "the frontend uses a few dozen", which was true of
 // every screen this port could reach at the time and stopped being true the moment it
-// reached Still Creek. Slots are handed out monotonically and never recycled
+// reached Still Creek. Slots were then handed out in order and never recycled
 // (`entry.slot = R->nextTextureSlot++`), so a long session in a texture-rich area
-// fills the heap and every texture after that is served slot 0 — the 1x1 WHITE dummy
+// filled the heap and every texture after that was served slot 0, the 1x1 WHITE dummy
 // — with only a counter to say so. `R->nextTextureSlot` read exactly 4096 out of a
 // live game via `gdb -p ... print`, with white buildings, a white NPC, white road
 // decals, white blood and white inventory icons on screen.
@@ -200,8 +202,13 @@ constexpr uint32_t kPsConstBytes = 256 * 16;
 // fence window as RetiredImage) and handed to the new texture, instead of serving the
 // 1x1 white dummy forever. The operator hit all 65536 slots on a release completion
 // run and everything past that whitened; validated by the crowd route at CW_VK_MAX_-
-// TEXTURES=256 (133 recycles, 0 sync hazards). This cap is now a VRAM ceiling / churn
-// knob, not a correctness limit; CW_VK_NO_TEX_LRU=1 restores the old white-on-full arm.
+// TEXTURES=256 (133 recycles, 0 sync hazards). CW_VK_NO_TEX_LRU=1 restores the old
+// white-on-full arm.
+//
+// It is the second line now. EnforceTextureLimit frees old textures by their memory, and
+// AllocateTextureSlot reuses their slots before it takes new ones, so a session should not
+// reach this cap. The recycler still runs if it does: with CW_VK_TEX_LIMIT_MB=0, or with
+// very many small textures.
 //
 // Sized from the DEVICE rather than from a new magic number, clamped to something
 // sane, because "how many sampled images may a shader see" is a property of the host
@@ -4680,6 +4687,11 @@ struct Image
     uint32_t levels = 1;
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    // What the image takes up, and where it sits when it came from a shared block
+    // (`poolMem` set, `memory` null). ReleasePooledMemory gives that range back.
+    VkDeviceSize bytes = 0;
+    VkDeviceMemory poolMem = VK_NULL_HANDLE;
+    VkDeviceSize poolAt = 0;
 };
 
 // A texture the guest described with a fetch constant, uploaded once and reused.
@@ -5872,6 +5884,15 @@ struct Renderer
     // one it meant by its own FORMAT: `k_24_8` and `k_24_8_FLOAT` are depth surfaces.
     std::unordered_map<uint32_t, Snapshot> snapshots;
     std::deque<RetiredImage> retired;   // see RetiredImage
+    // Texture slots that lost their image while a frame was being recorded: the image was
+    // replaced, or it never got built. Reusable on the same terms as a retired image.
+    struct RetiredSlot
+    {
+        uint64_t frame;
+        uint32_t slot;
+        bool isCube;
+    };
+    std::deque<RetiredSlot> retiredSlots;
     uint32_t nextTextureSlot = 1; // slot 0 is the dummy
     // Descriptor set 2 is its OWN unbounded array of TextureCube views, so it has its own
     // slot space. Sharing `nextTextureSlot` would work but would waste the sparser heap's
@@ -5879,11 +5900,10 @@ struct Renderer
     // 2D heap fill mid-session and serve white (gotcha 192), so the two counters are kept
     // apart to keep that failure legible.
     uint32_t nextCubeSlot = 1;   // slot 0 is the 1x1 white cube dummy
-    // Slots the LRU reclaimer freed whose new texture then failed to build (Case Zero #21).
-    // The counters above only ever describe never-used slots, so a recycled slot that
-    // goes unused comes back HERE, never by decrementing a counter: once the heap is
-    // full the counter sits at g_maxDescriptors, and `--nextSlot` would re-issue
-    // g_maxDescriptors-1 while a live texture or snapshot still owns it.
+    // Slots with no owner: textures the memory limit freed, and slots whose new texture
+    // failed to build (Case Zero #21). Used before the counters above, which only ever
+    // describe never-used slots: a used slot comes back HERE, never by decrementing a
+    // counter, or a slot a live texture or snapshot still owns would be handed out again.
     std::vector<uint32_t> freeTextureSlots;
     std::vector<uint32_t> freeCubeSlots;
 
@@ -6752,7 +6772,7 @@ size_t PersistSize()
 //   * the resolve-snapshot set (emplace, erase, and the whole-set clear) — a snapshot
 //     appearing mid-frame changes a fetch's answer from "the cached upload" to "the
 //     snapshot", which is the ordering the big comment in UploadTexture exists to protect;
-//   * the texture table (TexInsert, and BOTH arms of ReclaimTextureSlot's eviction) — a
+//   * the texture table (TexInsert, ReclaimTextureSlot and EnforceTextureLimit): a
 //     recycled bindless slot would otherwise be handed out from a stale memo.
 // Miss anything that changes an answer and the symptom is a frozen or wrong texture, so
 // the memo ships with CW_VK_TEXMEMO_VERIFY=1, which computes both answers and counts
@@ -6760,6 +6780,27 @@ size_t PersistSize()
 // On by default since part 122; CW_VK_NO_TEXMEMO=1 is the control.
 uint64_t g_texGen = 1;
 inline void TexGenBump() { ++g_texGen; }
+
+// THE TEXTURE MEMORY LIMIT's books (EnforceTextureLimit has the why). Written by the thread
+// that owns the texture table and by no other.
+uint64_t g_texLiveBytes = 0;      // images the table holds now
+uint64_t g_texFreed = 0;          // textures dropped by the limit, over the run
+uint64_t g_texFreedBack = 0;      // ...of which were wanted again and built a second time
+uint64_t g_texLimitWorstNs = 0;    // the dearest single call, for the shutdown report
+// The last key freed in each bucket. A second build of a freed texture is the price of the
+// limit, and this counts it in a fixed 512 KB; two keys in one bucket undercount slightly.
+uint64_t g_texFreedKeys[65536] = {};
+
+inline void TexLimitInserted(uint64_t key, uint64_t bytes)
+{
+    g_texLiveBytes += bytes;
+    uint64_t& k = g_texFreedKeys[key & 0xFFFF];
+    if (k == key && key)
+    {
+        ++g_texFreedBack;
+        k = 0;
+    }
+}
 
 TextureEntry* TexFind(uint64_t key)
 {
@@ -6785,6 +6826,7 @@ void TexInsert(uint64_t key, TextureEntry&& e)
     if (g_pardrawCensus)
         ++g_pdc.texInserts;
     TexGenBump();
+    TexLimitInserted(key, e.image.bytes);
     if (!g_flatCacheOff)
         R->textures.Insert(key, e);
     else
@@ -7130,41 +7172,57 @@ void NameImage(const Image& img, const char* fmt, ...)
 // **2,424 of the driver's ~4,096 allocations**. A long play session in a texture-heavy era
 // runs out, and `vkAllocateMemory` then fails — a VK_CHECK abort, not a degraded picture.
 //
-// WHY A BUMP POOL IS SAFE HERE, stated so it can be argued with rather than assumed: a
-// texture image in this renderer is **never destroyed while the process runs**. The cache
-// (`R->textures`, a FlatCache) grows and never evicts; the re-upload path (`refresh`) reuses
-// the existing image; `RetireImage` is called for SNAPSHOTS and the RT factor image and for
-// nothing else. So there is no free list to build — the blocks are released once, at
-// shutdown. Snapshots keep their dedicated allocations precisely because they DO get
-// retired mid-run, and pooling something whose lifetime is a frame would leak.
+// THE BLOCKS HAVE FREE LISTS (image_blocks.h). This was a bump pool, on the argument that a
+// texture image is never destroyed while the process runs. The slot recycler
+// (ReclaimTextureSlot) had already made that untrue, and every image it retired lost its
+// range for good; the texture memory limit frees images all the time. Every guest texture
+// image now leaves by one road, whoever drops it:
 //
-// A pooled image carries `memory == VK_NULL_HANDLE`, which is what makes this safe against
-// the code that already exists: every destroy site in this file is guarded by
-// `if (im.memory)`, so a pooled image that somehow reached one would free nothing rather
-// than free a block five other live images are bound into.
+//     RetireImage  ->  DrainRetiredImages, once no frame can use it  ->  ReleasePooledMemory
+//
+// RetireImage clears the owner's copy, so an image is queued once and its range given back
+// once; a range that is not in use is refused and logged. A block with nothing left in it
+// goes back to the driver. Snapshots keep their dedicated allocations.
+//
+// A pooled image carries `memory == VK_NULL_HANDLE`: every other destroy site in this file
+// is guarded by `if (im.memory)`, so none of them can free a block that other live images
+// are bound into.
 //
 // `CW_VK_NO_TEX_MEMPOOL=1` is the same-binary control arm — one dedicated allocation per
 // texture, i.e. the renderer as it was through part 76.
-struct ImgBlock
-{
-    uint32_t typeIndex = 0;
-    VkDeviceMemory mem = VK_NULL_HANDLE;
-    VkDeviceSize size = 0, used = 0;
-};
 // CreateImage is called by the texture-decode workers as well as cw-draw now (image
 // creation is part of the decode work moved off the frame thread). The block list and
 // the g_ci* counters are single-writer state, so the whole function serializes on this
 // — vkCreateImage is a few microseconds and never on a hot per-draw path.
 std::mutex g_createImageMx;
-std::vector<ImgBlock> g_imgBlocks;
 // 32 MB. The route places 392 MB of texture images, so this is ~13 allocations where there
 // were 2,424, and the worst case wasted is one partly-filled block. Bigger blocks would
 // save a handful more allocations and waste more VRAM on a machine that never fills them.
 constexpr VkDeviceSize kImgBlockBytes = 32ull << 20;
+ImageBlocks<VkDeviceMemory> g_imgBlocks(kImgBlockBytes);
 // ENGAGEMENT EVIDENCE (gotcha 151). `g_imgPooled` is binds served from a block and
 // `g_imgDedicated` is images that still took their own allocation — a pool whose counter
 // reads zero because every image fell down the fallback path would otherwise be invisible.
-uint64_t g_imgPooled = 0, g_imgDedicated = 0, g_imgBlockAllocs = 0, g_imgPoolWasteBytes = 0;
+uint64_t g_imgPooled = 0, g_imgDedicated = 0, g_imgBlockAllocs = 0, g_imgBlockFrees = 0;
+
+// Give a destroyed image's range back to its block, and an empty block to the driver.
+void ReleasePooledMemory(const Image& im)
+{
+    if (!im.poolMem)
+        return;
+    using Given = ImageBlocks<VkDeviceMemory>::Given;
+    std::lock_guard<std::mutex> lock(g_createImageMx);
+    const Given given = g_imgBlocks.Give(im.poolMem, im.poolAt, im.bytes);
+    if (given == Given::BlockEmpty)
+    {
+        vkFreeMemory(R->device, im.poolMem, nullptr);
+        ++g_imgBlockFrees;
+    }
+    else if (given == Given::Refused)
+        fprintf(stderr, "[vk] image: memory at %llu (%llu bytes) was given back but is not "
+                        "in use; ignored, please report this\n",
+                (unsigned long long)im.poolAt, (unsigned long long)im.bytes);
+}
 
 bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
                  VkImageUsageFlags usage, VkImageAspectFlags aspect,
@@ -7236,8 +7294,8 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
     if (ai.memoryTypeIndex == UINT32_MAX)
         return false;
     const uint64_t ciT2 = CycNow();
-    // THE POOLED PATH. Only callers that promise the image outlives the run ask for it —
-    // see the ImgBlock comment for why that promise is checkable rather than hopeful.
+    // THE POOLED PATH. Only for images that are destroyed through RetireImage, which is
+    // what gives the range back. See THE IMAGE MEMORY POOL.
     static const bool noPool = EnvOn("CW_VK_NO_TEX_MEMPOOL");
     VkDeviceMemory bindMem = VK_NULL_HANDLE;
     VkDeviceSize bindOff = 0;
@@ -7247,38 +7305,22 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
         // legal exactly when each is bound at an offset satisfying its own
         // `VkMemoryRequirements::alignment` and their ranges do not overlap.
         const VkDeviceSize align = req.alignment ? req.alignment : 1;
-        for (ImgBlock& blk : g_imgBlocks)
-        {
-            if (blk.typeIndex != ai.memoryTypeIndex)
-                continue;
-            const VkDeviceSize at = (blk.used + align - 1) / align * align;
-            if (at + req.size > blk.size)
-                continue;
-            g_imgPoolWasteBytes += at - blk.used;
-            blk.used = at + req.size;
-            bindMem = blk.mem;
-            bindOff = at;
-            break;
-        }
+        g_imgBlocks.Take(ai.memoryTypeIndex, req.size, align, bindMem, bindOff);
         if (!bindMem)
         {
-            ImgBlock blk;
-            blk.typeIndex = ai.memoryTypeIndex;
-            // An image bigger than a block gets a block of its own rather than a failure.
-            blk.size = std::max<VkDeviceSize>(kImgBlockBytes, req.size);
+            VkDeviceMemory block = VK_NULL_HANDLE;
             VkMemoryAllocateInfo bi{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
-            bi.allocationSize = blk.size;
-            bi.memoryTypeIndex = blk.typeIndex;
+            // An image bigger than a block gets a block of its own rather than a failure.
+            bi.allocationSize = std::max<VkDeviceSize>(kImgBlockBytes, req.size);
+            bi.memoryTypeIndex = ai.memoryTypeIndex;
             // NOT VK_CHECK: a block allocation that fails must fall back to the dedicated
             // path, not abort. Out of VRAM is out of VRAM either way, but a 32 MB request
             // can fail where a 128 KB one succeeds, and the fallback keeps the picture.
-            if (vkAllocateMemory(R->device, &bi, nullptr, &blk.mem) == VK_SUCCESS)
+            if (vkAllocateMemory(R->device, &bi, nullptr, &block) == VK_SUCCESS)
             {
                 ++g_imgBlockAllocs;
-                blk.used = req.size;
-                bindMem = blk.mem;
-                bindOff = 0;
-                g_imgBlocks.push_back(blk);
+                g_imgBlocks.Add(ai.memoryTypeIndex, block, bi.allocationSize);
+                g_imgBlocks.Take(ai.memoryTypeIndex, req.size, align, bindMem, bindOff);
             }
             else
             {
@@ -7289,8 +7331,11 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
             }
         }
     }
+    img.bytes = req.size;
     if (bindMem)
     {
+        img.poolMem = bindMem;
+        img.poolAt = bindOff;
         // `img.memory` stays NULL: every destroy site in this file is guarded on it, so a
         // pooled image can never free the block its neighbours are bound into.
         ++g_imgPooled;
@@ -7321,6 +7366,47 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
     g_ciViewNs += CycNow() - ciT4;
     g_ciAllocBytes += req.size;
     return true;
+}
+
+bool g_haveMemoryBudget = false;   // VK_EXT_memory_budget, enabled at device creation
+
+// The renderer's half of the `[mem]` line (host/memory_log.h). On the thread that presents,
+// which owns the texture table.
+void LogMemory()
+{
+    if (!MemoryLog::Due())
+        return;
+    MemoryLog::GpuMemory m;
+    m.textures = TexSize();
+    m.texturesFreed = g_texFreed;
+    m.texturesFreedBack = g_texFreedBack;
+    m.pipelines = R->pipelines.size();
+    {
+        std::lock_guard<std::mutex> lock(g_createImageMx);
+        for (const auto& b : g_imgBlocks.blocks)
+        {
+            m.textureMb += double(b.ranges.used) / 1048576.0;
+            m.blockMb += double(b.ranges.size) / 1048576.0;
+        }
+    }
+    if (g_haveMemoryBudget)
+    {
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT };
+        VkPhysicalDeviceMemoryProperties2 props{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2 };
+        props.pNext = &budget;
+        vkGetPhysicalDeviceMemoryProperties2(R->physical, &props);
+        // Every heap: on a Steam Deck the small carve-out fills first and the rest is
+        // served from the shared one, so either alone would hide growth in the other.
+        m.usedMb = m.budgetMb = 0.0;
+        for (uint32_t h = 0; h < props.memoryProperties.memoryHeapCount; ++h)
+        {
+            m.usedMb += double(budget.heapUsage[h]) / 1048576.0;
+            m.budgetMb += double(budget.heapBudget[h]) / 1048576.0;
+        }
+    }
+    MemoryLog::Write(m);
 }
 
 // True for the depth formats that carry a stencil aspect as well. Used by Barrier: a
@@ -9334,6 +9420,10 @@ bool CreateDevice()
         devExts.push_back("VK_KHR_ray_query");
         devExts.push_back("VK_KHR_deferred_host_operations");
     }
+    // For the `[mem]` line. It only adds a structure to a properties query.
+    g_haveMemoryBudget = caps.HasExt(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    if (g_haveMemoryBudget)
+        devExts.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     dci.enabledExtensionCount = uint32_t(devExts.size());
     dci.ppEnabledExtensionNames = devExts.empty() ? nullptr : devExts.data();
     VK_CHECK(vkCreateDevice(R->physical, &dci, nullptr, &R->device), "vkCreateDevice");
@@ -11155,6 +11245,8 @@ void RefreshSnapshotView(VkCommandBuffer cb, Image& src, SnapshotView& view,
     Barrier(cb, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, aspect);
 }
 
+void BindDummyTextureSlot(bool isCube, uint32_t shaderDim, uint32_t slot);
+
 // See RetiredImage: queue an image for destruction once no in-flight or
 // in-recording command buffer can reference it, and clear the owner's handle.
 void RetireImage(Image& im)
@@ -11169,6 +11261,15 @@ void RetireImage(Image& im)
 // fence wait — the one moment the age arithmetic below is known true.
 void DrainRetiredImages()
 {
+    while (!R->retiredSlots.empty() &&
+           R->retiredSlots.front().frame + R->framesInFlight + 1 <= R->frame)
+    {
+        // Off the image before the image is destroyed below, then free for the next texture.
+        const Renderer::RetiredSlot s = R->retiredSlots.front();
+        R->retiredSlots.pop_front();
+        BindDummyTextureSlot(s.isCube, s.isCube ? 3u : 1u, s.slot);
+        (s.isCube ? R->freeCubeSlots : R->freeTextureSlots).push_back(s.slot);
+    }
     while (!R->retired.empty() &&
            R->retired.front().retireFrame + R->framesInFlight + 1 <= R->frame)
     {
@@ -11179,6 +11280,7 @@ void DrainRetiredImages()
             vkDestroyImage(R->device, im.image, nullptr);
         if (im.memory)
             vkFreeMemory(R->device, im.memory, nullptr);
+        ReleasePooledMemory(im);
         R->retired.pop_front();
         Count("retired image destroyed after its fences");
     }
@@ -11237,6 +11339,7 @@ uint32_t ReclaimTextureSlot(bool isCube)
         }
         if (bestIdx == UINT32_MAX)
             return UINT32_MAX;
+        g_texLiveBytes -= t.slots[bestIdx].val.image.bytes;
         RetireImage(t.slots[bestIdx].val.image);
         t.Erase(bestKey);
         TexGenBump();   // a recycled slot must not be served from the memo
@@ -11260,6 +11363,7 @@ uint32_t ReclaimTextureSlot(bool isCube)
         }
         if (best == R->texturesMap.end())
             return UINT32_MAX;
+        g_texLiveBytes -= best->second.image.bytes;
         RetireImage(best->second.image);
         R->texturesMap.erase(best);
         TexGenBump();   // a recycled slot must not be served from the memo
@@ -11702,6 +11806,7 @@ struct TexUploadWork
     std::vector<VkBufferImageCopy> copies;
     uint32_t levelCount = 1;
     bool decodeFailed = false;
+    bool forceReuse = false;    // CW_VK_TEX_FORCE_REUSE
     bool createImageOnWorker = false;
     bool imageFailed = false;
     Image image;
@@ -11810,23 +11915,65 @@ uint64_t MipSourceUpperBound(const xenos::TextureFetch& t, uint32_t blockDim,
     return total;
 }
 
+// CW_VK_TEX_FORCE_REUSE=1: THE POSITIVE CONTROL for the rebuild in FinishDecodedTexture. The
+// defect needs a texture with a short chain to land on the address, size and format of one
+// with a long chain, which took 5 to 15 minutes of play on Case Zero. This makes every
+// short-chained DXT1 or DXT5 texture such a case at once: its first image gets a full chain
+// whose missing levels are solid MAGENTA, standing in for the previous owner, and the next
+// check refreshes it. Magenta left on screen is the defect; with the rebuild there must be
+// none.
+bool TexForceReuse()
+{
+    static const bool on = EnvOn("CW_VK_TEX_FORCE_REUSE");
+    return on;
+}
+void ForceReuseLevels(TexUploadWork& w)
+{
+    const xenos::TextureFetch& t = w.t;
+    if (!w.forceReuse || w.layers != 1 || w.decodeFailed ||
+        (t.format != xenos::kFmt_DXT1 && t.format != xenos::kFmt_DXT4_5))
+        return;
+    w.forceReuse = false;
+    for (uint32_t level = w.levelCount; level <= t.mipMax && level < 16; ++level)
+    {
+        const uint32_t lw = t.width >> level, lh = t.height >> level;
+        if (lw < 4 || lh < 4)
+            break;
+        VkBufferImageCopy c{};
+        c.bufferOffset = w.pixels.size();
+        c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
+        c.imageExtent = { lw, lh, 1 };
+        w.copies.push_back(c);
+        static const uint8_t kBlock[16] = { 0xFF, 0xFF, 0, 0, 0, 0, 0, 0,
+                                            0x1F, 0xF8, 0x1F, 0xF8, 0, 0, 0, 0 };
+        for (uint32_t n = ((lw + 3) / 4) * ((lh + 3) / 4); n; --n)
+            w.pixels.insert(w.pixels.end(), kBlock + 16 - w.bytesPerUnit, kBlock + 16);
+        w.levelCount = level + 1;
+        w.forceReuse = true;        // it did something, so the entry must be refreshed
+    }
+}
+
 uint32_t AllocateTextureSlot(bool isCube, bool& slotFromCounter)
 {
     uint32_t& nextSlot = isCube ? R->nextCubeSlot : R->nextTextureSlot;
     std::vector<uint32_t>& freeSlots = isCube ? R->freeCubeSlots : R->freeTextureSlots;
     slotFromCounter = false;
-    if (nextSlot < g_maxDescriptors)
-    {
-        slotFromCounter = true;
-        return nextSlot++;
-    }
+    // FREED SLOTS FIRST. Resolve snapshots can only take a slot from the counter, so a
+    // counter that textures run up to the cap leaves none for them and the picture breaks
+    // (Case Zero measured it at CW_VK_MAX_TEXTURES=256; section 27 of imported-fixes.md
+    // saw the same picture here).
     if (!freeSlots.empty())
     {
         const uint32_t slot = freeSlots.back();
         freeSlots.pop_back();
-        Count(isCube ? "texture: CUBE slot reused from the failed-build free list"
-                     : "texture: slot reused from the failed-build free list");
+        Count(isCube ? "texture: CUBE slot reused from the free list"
+                     : "texture: slot reused from the free list");
         return slot;
+    }
+    if (nextSlot < g_maxDescriptors)
+    {
+        slotFromCounter = true;
+        return nextSlot++;
     }
     const uint32_t slot = g_texLruOff ? UINT32_MAX : ReclaimTextureSlot(isCube);
     if (slot == UINT32_MAX)
@@ -11842,8 +11989,13 @@ void ReleaseTextureSlot(bool isCube, uint32_t slot, bool slotFromCounter)
 {
     if (slotFromCounter)
     {
+        // Only the newest slot can go back by decrementing: another texture queued in the
+        // same frame may have taken the one after it.
         uint32_t& nextSlot = isCube ? R->nextCubeSlot : R->nextTextureSlot;
-        --nextSlot;
+        if (slot + 1 == nextSlot)
+            --nextSlot;
+        else
+            (isCube ? R->freeCubeSlots : R->freeTextureSlots).push_back(slot);
     }
     else
         (isCube ? R->freeCubeSlots : R->freeTextureSlots).push_back(slot);
@@ -11866,6 +12018,110 @@ void BindDummyTextureSlot(bool isCube, uint32_t shaderDim, uint32_t slot)
     w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     w.pImageInfo = &ii;
     vkUpdateDescriptorSets(R->device, 1, &w, 0, nullptr);
+}
+
+// THE TEXTURE MEMORY LIMIT (from Case Zero #58). The table is keyed on the guest's fetch
+// constant, and the engine streams textures through a heap, so a place visited again usually
+// brings its textures back at OTHER addresses, as other keys. The old images are rarely asked
+// for again, and nothing dropped them until the slots ran out, which one play-through of this
+// game did (see g_maxDescriptors). Case Zero measured its own growth: 88 minutes went from
+// 921 textures in 64 MB to 54,283 in 2,080 MB. The 512 MB limit was chosen there.
+//
+// Over the limit, the textures not drawn for longest are dropped until the table is a tenth
+// below it. The image goes through RetireImage, so it is destroyed only after every frame
+// that could have used it.
+//
+// * A texture drawn in the last kTexKeepFrames is never dropped. The limit gives way
+//   instead, so one set too low for a scene costs memory and not a rebuild every frame.
+// * kTexFreePerFrame spreads the driver's work: a tenth of the default limit is well over a
+//   thousand images.
+// * The slot is pointed at the dummy before it is handed on, so no descriptor names a
+//   destroyed view.
+//
+// Called at the frame boundary by the thread that owns the table. CW_VK_TEX_LIMIT_MB=0 is
+// the control arm (no limit).
+constexpr uint64_t kTexKeepFrames = 120;
+constexpr size_t kTexFreePerFrame = 16;
+uint64_t TexLimitBytes()
+{
+    static const uint64_t bytes = [] {
+        const char* env = getenv("CW_VK_TEX_LIMIT_MB");
+        const uint64_t mb = env && *env ? strtoull(env, nullptr, 10) : 512;
+        if (mb)
+            fprintf(stderr, "[vk] texture memory limit: %llu MB; past it the textures not "
+                            "drawn for longest are freed (CW_VK_TEX_LIMIT_MB=0 = no limit)\n",
+                    (unsigned long long)mb);
+        else
+            fprintf(stderr, "[vk] CW_VK_TEX_LIMIT_MB=0: no texture memory limit; textures "
+                            "are kept for the whole session\n");
+        return mb << 20;
+    }();
+    return bytes;
+}
+
+void EnforceTextureLimit()
+{
+    struct Old { uint64_t frame, key, bytes; };
+    static std::vector<Old> queue;      // newest first, so the oldest pops off the back
+    static uint64_t nextScan = 0;
+    const uint64_t limit = TexLimitBytes();
+    if (!limit || R->frame < kTexKeepFrames)
+        return;
+    const uint64_t before = R->frame - kTexKeepFrames;
+    if (queue.empty() && (g_texLiveBytes <= limit || R->frame < nextScan))
+        return;
+    const uint64_t t0 = CycNow();
+    if (queue.empty())
+    {
+        // One walk of the table per batch, and not again for a while if it found little.
+        nextScan = R->frame + kTexKeepFrames;
+        const auto consider = [&](uint64_t key, const TextureEntry& e) {
+            if (e.lastUsedFrame < before && e.slot)
+                queue.push_back({ e.lastUsedFrame, key, e.image.bytes });
+        };
+        if (!g_flatCacheOff)
+            R->textures.ForEach(consider);
+        else
+            for (const auto& [key, e] : R->texturesMap)
+                consider(key, e);
+        std::sort(queue.begin(), queue.end(),
+                  [](const Old& a, const Old& b) { return a.frame < b.frame; });
+        const uint64_t excess = g_texLiveBytes - (limit - limit / 10);
+        uint64_t sum = 0;
+        size_t n = 0;
+        while (n < queue.size() && sum < excess)
+            sum += queue[n++].bytes;
+        queue.resize(n);
+        std::reverse(queue.begin(), queue.end());
+    }
+    bool any = false;
+    for (size_t i = 0; i < kTexFreePerFrame && !queue.empty(); ++i)
+    {
+        const Old old = queue.back();
+        queue.pop_back();
+        TextureEntry* e = nullptr;      // not TexFind: that would mark it as used
+        if (!g_flatCacheOff)
+            e = R->textures.Find(old.key);
+        else if (auto it = R->texturesMap.find(old.key); it != R->texturesMap.end())
+            e = &it->second;
+        if (!e || e->lastUsedFrame >= before)
+            continue;                   // drawn again, or already gone, since the walk
+        const bool isCube = e->layers == 6;
+        BindDummyTextureSlot(isCube, isCube ? 3u : 1u, e->slot);
+        (isCube ? R->freeCubeSlots : R->freeTextureSlots).push_back(e->slot);
+        g_texLiveBytes -= e->image.bytes;
+        g_texFreedKeys[old.key & 0xFFFF] = old.key;
+        ++g_texFreed;
+        RetireImage(e->image);
+        if (!g_flatCacheOff)
+            R->textures.Erase(old.key);
+        else
+            R->texturesMap.erase(old.key);
+        any = true;
+    }
+    if (any)
+        TexGenBump();   // the memo holds entry pointers and slots
+    g_texLimitWorstNs = std::max(g_texLimitWorstNs, CycNow() - t0);
 }
 
 void DecodeTextureCore(TexUploadWork& w)
@@ -12417,6 +12673,7 @@ void DecodeTextureCore(TexUploadWork& w)
         w.decGuardNs += CycNow() - gT0;
     }
     w.faceDstBytes = faceDstBytes;
+    ForceReuseLevels(w);
     if (w.createImageOnWorker)
     {
         const uint64_t imT0 = CycNow();
@@ -12435,6 +12692,18 @@ void DecodeTextureCore(TexUploadWork& w)
     }
     w.decCoreNs = w.decAllocNs + w.decBaseNs + w.decMipNs + w.decMipChkNs +
                   w.decGuardNs + w.decImageNs;
+}
+
+// A texture decoded on a worker that cannot be used after all. This frame's draws already
+// name its slot, so the slot shows the dummy now and is free again once they are done. The
+// worker may have built the image; no table entry owns it, so it must be given up here.
+void DropFailedTexture(TexUploadWork& w)
+{
+    const bool isCube = w.layers == 6;
+    BindDummyTextureSlot(isCube, w.shaderDim, w.slot);
+    RetireImage(w.image);
+    R->retiredSlots.push_back({ R->frame, w.slot, isCube });
+    TexGenBump();   // the memo would go on handing out the slot
 }
 
 void TexStage_Enqueue(TexUploadWork* w, VkDeviceSize stagingAt);
@@ -12671,6 +12940,40 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         }
     }
 
+    // A CHAIN OF ANOTHER LENGTH NEEDS ANOTHER IMAGE (Case Zero #63). The cache key is a
+    // descriptor, so the image may have been built for another texture that lived at this
+    // address with the same size and format, and a refresh writes only the levels the NEW
+    // texture decodes: the rest keep the previous owner's pixels, and those levels are what
+    // anything not close to the camera samples. On Case Zero it was a held crowbar, whose
+    // mostly black colour map ends its chain at level 0: in an eight-level image it drew seven
+    // levels of something else. With MORE levels than the image there is nowhere to put them.
+    // Build a new image in a new slot, and give the old pair up once no frame can be using it.
+    // CW_VK_NO_LEVEL_REBUILD=1 is the control.
+    if (refresh && cached && layers == 1 &&
+        uint32_t(copies.size()) != cached->image.levels &&
+        pixels.size() <= StagingUsableBytes())
+    {
+        static const bool noRebuild = EnvOn("CW_VK_NO_LEVEL_REBUILD");
+        if (copies.size() < cached->image.levels)
+            COUNT("texture: refreshed with FEWER levels than its image");
+        else
+            COUNT("texture: refreshed with MORE levels than its image");
+        if (!noRebuild)
+        {
+            COUNT("texture: image rebuilt, the new chain has another length");
+            R->retiredSlots.push_back({ R->frame, cached->slot, false });
+            g_texLiveBytes -= cached->image.bytes;
+            RetireImage(cached->image);
+            if (!g_flatCacheOff)
+                R->textures.Erase(key);
+            else
+                R->texturesMap.erase(key);
+            TexGenBump();   // the memo holds entry pointers and slots
+            cached = nullptr;
+            refresh = false;
+        }
+    }
+
     // The refresh arm: same image, same slot, new pixels. No allocation, so it can run
     // every fetch without exhausting the bindless heap.
     if (refresh && cached)
@@ -12690,12 +12993,12 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         if (pixels.size() <= StagingUsableBytes())
         {
             Image& img = cached->image;
-            // A REFRESH WRITES EVERY LEVEL THE IMAGE HAS, not just the base. The cached
-            // image was built with whatever level count its first upload could locate,
-            // and a re-upload that refilled level 0 alone would leave the levels below
-            // it holding the bytes the recycled address used to carry — which is
+            // A REFRESH WRITES EVERY LEVEL THE IMAGE HAS, not just the base. A level left
+            // out would hold the bytes the recycled address used to carry, which is
             // precisely the stale-texture class part 38 closed, reintroduced one mip
-            // down where nothing close up would ever show it.
+            // down where nothing close up would ever show it. A chain of another length
+            // was given a new image above, so the clamp only cuts anything under
+            // CW_VK_NO_LEVEL_REBUILD=1.
             std::vector<VkBufferImageCopy> use(
                 copies.begin(),
                 copies.begin() + std::min<size_t>(copies.size(), img.levels));
@@ -12748,10 +13051,7 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         Count(isCube ? "texture: CUBE larger than the staging buffer"
                      : "texture: larger than the staging buffer");
         if (w.preallocated)
-        {
-            BindDummyTextureSlot(isCube, w.shaderDim, w.slot);
-            return w.slot;
-        }
+            DropFailedTexture(w);
         return 0;
     }
 
@@ -12781,7 +13081,7 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
     // keyed on. See TextureEntry for why the cache needs both.
     entry.va = va;
     entry.srcBytes = srcBytes;
-    entry.guard = w.guard;
+    entry.guard = w.forceReuse ? ~w.guard : w.guard;
     // ...and that guard IS this frame's validation. A texture uploaded during a frame is
     // fetched again by later draws of the same frame, and without this stamp the very
     // first of those re-hashes bytes that were read a few microseconds ago. Same `frame +
@@ -12862,9 +13162,8 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
     else
     {
         const uint64_t decImageT0 = CycNow();
-        // POOLED (part 77): the last argument. A guest texture's image is never destroyed
-        // while the process runs — see the ImgBlock comment — and one `vkAllocateMemory` per
-        // texture was 350.6 ms of this route's 496.1 ms decode.
+        // POOLED (part 77): one `vkAllocateMemory` per texture was 350.6 ms of this
+        // route's 496.1 ms decode. See THE IMAGE MEMORY POOL.
         if (!CreateImage(entry.image, t.width, t.height, format,
                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                          VK_IMAGE_ASPECT_COLOR_BIT,
@@ -13080,7 +13379,7 @@ void FinalizePendingTextures()
         if (w.decodeFailed || w.imageFailed)
         {
             FlushDecodeWork(w);
-            BindDummyTextureSlot(w.layers == 6, w.shaderDim, w.slot);
+            DropFailedTexture(w);
             Count("texture: async decode/image failed — slot bound to dummy");
         }
         else
@@ -13935,6 +14234,7 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         w.va = va;
         w.shaderDim = shaderDim;
         w.base = base;
+        w.forceReuse = !refresh && TexForceReuse();
     };
 
     // The first-sight texture path: snapshot the source and hand the decode to the
@@ -17968,6 +18268,7 @@ void PresentSwapchain()
     if (R->pw.on && (rc == VK_SUCCESS || rc == VK_SUBOPTIMAL_KHR))
         PresentWait_Post(R->swap.swapchain, presentId);
     Pace_Collect();
+    LogMemory();
     // The present-CALL interval, the graph's fallback when there is no present_wait.
     {
         static std::chrono::steady_clock::time_point lastCall{};
@@ -18311,6 +18612,7 @@ int RetireOldestFrame()
     }
     fs.inFlight = false;
     DrainRetiredImages();
+    EnforceTextureLimit();
     return int(oldest);
 }
 
@@ -32157,12 +32459,14 @@ void VkRenderer_DumpStats()
                                g_ciViewNs) / 1000.0 / double(g_ciN));
             fprintf(stderr,
                     "[vk]     image memory: %llu pooled into %llu block%s, %llu dedicated "
-                    "allocations (%.1f KB lost to alignment inside blocks)\n",
+                    "allocations; %llu blocks given back, %llu textures freed by the limit, "
+                    "%llu of them built again (worst call %.2f ms)\n",
                     (unsigned long long)g_imgPooled,
                     (unsigned long long)g_imgBlockAllocs,
                     g_imgBlockAllocs == 1 ? "" : "s",
                     (unsigned long long)g_imgDedicated,
-                    double(g_imgPoolWasteBytes) / 1024.0);
+                    (unsigned long long)g_imgBlockFrees, (unsigned long long)g_texFreed,
+                    (unsigned long long)g_texFreedBack, double(g_texLimitWorstNs) / 1e6);
             fprintf(stderr,
                     "[vk]     texture upload batch: %llu jobs in %llu flushes (%.1f per "
                     "flush, biggest %llu), %llu of them forced by a full staging arena — "

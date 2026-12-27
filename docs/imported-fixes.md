@@ -1977,7 +1977,7 @@ gain is claimed.
 ## §27: Held items show their own texture (Case Zero #12: `395458c`, `a214cc2`), 2026-12-25
 
 A held item can show another object's picture. Case Zero found two ways for that to happen, both in
-code this game shares.
+code this game shares. It later found a third, the one it could show in play: see §44.
 
 | part | what changes | control |
 |---|---|---|
@@ -2001,6 +2001,9 @@ slot and counted live owners each time a slot was handed out. Crowd level, 80 s,
 
 Judge a run at 256 slots by its counters only. Most textures find no slot, so the picture is broken
 on both sides. At the default 65,536 slots this path is not reached in these runs.
+
+Since §44 the free list also holds the slots of textures freed by the memory limit, and it is used before
+new slots are taken. The table above is from before that.
 
 The same build treated one captured scene's address as compressed, on the title: refused 159 times by
 default, 0 with the control.
@@ -2252,6 +2255,9 @@ later menu, and `settings_menu_test.cpp` checks the caps on 120 Hz.
 
 The new table layouts, the pipeline table and the capture filled in place have no switch, as in Case Zero.
 The comparison for those is a build from before this section.
+
+Since §44, images are freed during play and their place in the memory blocks is used again. The blocks this
+section moved to the workers only filled up.
 
 **What differs from Case Zero:**
 
@@ -2712,3 +2718,95 @@ constant check and the 1x1 texture log line.
 
 **Owed:** every check in the game, the blended panel on a screen above all; Windows and Linux; the Windows
 sampler, which has not been run.
+
+## §44: Texture memory has a limit, and a reused image gets the right levels (Case Zero #56, #58, #63), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `605501b` (`[mem]` line), `f148637` (limit), `693d1c8` (levels). `c312344` and `0bd4ea6` change only Case Zero's documents |
+| **Change** | Past 512 MB the textures not drawn for longest are freed. A reused image is built again when the new texture has another number of mip levels. The log says every 10 s where memory goes |
+| **Why** | Textures were kept until all 65,536 slots were used, which one play-through of this game did. A reused image kept the old texture's pixels in the levels the new one does not have |
+| **Files** | `runtime/gpu/vk_renderer.cpp`, `runtime/gpu/image_blocks.h` (new), `runtime/host/memory_log.h` and `.cpp` (new), `runtime/kernel/heap.h` and `.cpp`, `tools/image_blocks_test.cpp` (new), `runtime/CMakeLists.txt` |
+| **Guest addresses** | None |
+
+| Control | What it does | In the log |
+|---|---|---|
+| `CW_VK_TEX_LIMIT_MB=N` | The limit in MB, 512 by default. `0` turns it off | `[vk] texture memory limit: N MB`, and `freed` and `rebuilt` on the `[mem]` line |
+| `CW_VK_NO_LEVEL_REBUILD=1` | Keeps the old image, as before | `refreshed with FEWER` (or `MORE`) `levels than its image` counts on both sides, `image rebuilt` only without it |
+| `CW_VK_TEX_FORCE_REUSE=1` | Forces the case. Levels left from the old image are magenta | The same counters |
+
+The counters are in the statistics printed when the game ends. The `[mem]` line, always on while there is a
+window (this one is an example, not a measurement):
+
+```
+[mem] 20 s, MB: process 3202, game heap 459 | gpu 3125 of 12538 | textures 921 in 63 (blocks 64, freed 0, rebuilt 0) | pipelines 1379
+```
+
+**The slot recycler was losing memory.** Texture images share 32 MB blocks, and a block could only fill up. When
+the slots ran out, the recycler (`CW_VK_NO_TEX_LRU=1` turns it off) destroyed one image for each new one, but its
+place in the block was never used again. Comments in the code still said that texture images are never destroyed.
+Now the limit, the recycler and the level rebuild all give an image up the same way:
+
+* The image waits until every frame that could use it has finished. Then it is destroyed and its place is free.
+* It leaves its owner when it starts to wait, so its place is given back once. A place that is not in use is
+  refused, and the log says so.
+* A slot that this frame's draws may name waits the same way. The limit only takes textures not drawn for 120
+  frames, and the recycler only those no frame in flight can use.
+* An empty block goes back to the driver. One of each kind is kept.
+
+Freed slots are used before new ones, which leaves new ones for captured scenes. The recycler still runs if all
+slots are used.
+
+**What differs from Case Zero:**
+
+* The free lists are in their own file, with a test, and refuse a wrong or second return. Case Zero trusts the caller.
+* **Fixed here, open in Case Zero at `90dcf92`:** a texture that failed after it was decoded on a worker kept its
+  slot for the rest of the run. One too big for the staging buffer kept its image too. No run is known to have
+  reached this.
+* The `[mem]` line is in `host/memory_log.cpp`. Case Zero has it in `host/perf_stats.cpp`.
+* `CZ_VK_TEX_WATCH` and `tools/tex_watch_key.py`, which follow one texture by its content, are not taken.
+
+**Measured by Case Zero, not here:** 88 minutes of play held 54,283 textures in 2,080 MB without the limit. The
+512 MB figure was chosen from that. With the magenta test, 17,516 magenta pixels without the rebuild and none with it.
+
+**Checked:** builds on macOS, `--smoke`, `settings_menu_test`, `present_pacing_test` and `refresh_caps_test` pass.
+`image_blocks_test` makes 1.2 million checks (overlap, second return, alignment, merging, empty blocks) and passes.
+Five faults put in on purpose, one at a time, each made it fail.
+
+**Not run in the game yet. Owed:**
+
+* A low limit (32 MB) with `CW_VK_SYNC_VALIDATION=1`, against `CW_VK_TEX_LIMIT_MB=0`.
+* `CW_VK_TEX_FORCE_REUSE=1` with and without `CW_VK_NO_LEVEL_REBUILD=1`.
+* The recycler at `CW_VK_MAX_TEXTURES=256`.
+* An hour of play at the default limit, frame times, Windows and Linux.
+
+## §45: PlayStation pads vibrate over Bluetooth (Case Zero #69: `affee9f`), 2026-12-27
+
+| | |
+|---|---|
+| **Change** | SDL is told to use the full mode of DualShock 4 and DualSense pads on Bluetooth, before any pad is opened, in the launcher and in the game |
+| **Why** | SDL 2 leaves them in a mode without motors, and every request to vibrate fails with `That operation is not supported` |
+| **Files** | `runtime/host/window.cpp` |
+| **Control** | `SDL_JOYSTICK_HIDAPI_PS4_RUMBLE=0`, SDL's own variable, which outranks the game. Switch the pad off and on first |
+| **Guest addresses** | None |
+
+**Side effect:** the pad stays in the full mode after the game closes, until it is switched off. An older game that
+reads it through DirectInput on Windows may see wrong buttons until then.
+
+**What differs from Case Zero:** this game keeps every connected pad open (§25), so the side effect reaches every
+PlayStation pad on Bluetooth, not only the one in use. That is also what lets a waiting pad vibrate once a press
+makes it the one in use. Read in SDL's source:
+
+| SDL | When a pad changes mode | Without the hint |
+|---|---|---|
+| 2.32.10, in the releases | DualShock 4: when it is opened. DualSense: when SDL finds it, opened or not | No vibration on Bluetooth |
+| sdl2-compat 2.32.76 on SDL 3.4.22, in a Homebrew build | When it is opened | Already in the full mode, so the hint changes nothing |
+
+So a Homebrew build cannot show the fault by leaving the hint out, only with the control. The PS4 hint covers the
+DualSense too, unless `SDL_JOYSTICK_HIDAPI_PS5_RUMBLE` is set. On USB nothing changes.
+
+**Checked:** builds on macOS and `--smoke` passes. A small program that opens no pad shows the hint set to 1, and
+left at 0 when the environment says 0 (sdl2-compat 2.32.76).
+
+**Owed:** no pad has been tried here. A DualSense and a DualShock 4 on Bluetooth, two of them at once with a switch
+between them, a release build (SDL 2.32.10) on each system. Case Zero tested one DualSense on Windows.
