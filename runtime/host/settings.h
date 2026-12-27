@@ -159,6 +159,16 @@ void Settings_SetLanguage(int id);
 // (host/pacing_graph.h). F6 is the same switch; the row is for a machine with no keyboard.
 bool Settings_PerfPanel();
 void Settings_SetPerfPanel(bool on);
+// Which corner it sits in, whether the readings are under the graph or beside it, and how
+// solid its background is, in percent. The text and the graph are always solid.
+enum class CzPanelCorner : int { TopLeft = 0, TopRight = 1, BottomLeft = 2, BottomRight = 3 };
+CzPanelCorner Settings_PerfPanelCorner();
+void Settings_SetPerfPanelCorner(CzPanelCorner corner);
+bool Settings_PerfPanelWide();
+void Settings_SetPerfPanelWide(bool wide);
+constexpr int kPerfPanelOpacity[] = { 50, 70, 100 };
+int Settings_PerfPanelOpacity();
+void Settings_SetPerfPanelOpacity(int percent);   // one of kPerfPanelOpacity
 
 // CONTROLLER LAYOUT: whose names and shapes the button prompts carry. It never moves a
 // button: every pad is read by position (host/window.cpp, ReadPadsByPosition). AUTO takes
@@ -200,6 +210,9 @@ struct CzSettingsDefaults
     int shadowTier, msaa, fpsCap, fov, crowdLodX10, shadowBiasX100, mouseSens, language;
     CzPadLayout padLayout;
     bool perfPanel;
+    CzPanelCorner perfPanelCorner;
+    bool perfPanelWide;
+    int perfPanelOpacity;
 };
 CzSettingsDefaults Settings_Defaults();
 

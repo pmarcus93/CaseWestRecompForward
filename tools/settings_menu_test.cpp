@@ -65,7 +65,9 @@ static void Load(const std::string& lines)
         << "\nfps_cap=" << d.fpsCap << "\nfov=" << d.fov << "\nrt_shadows=0\ncrowd_lod_x10="
         << d.crowdLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmouse_sens="
         << d.mouseSens << "\nlanguage=" << d.language << "\ncontroller_layout="
-        << int(d.padLayout) << "\nperf_panel=" << d.perfPanel << "\n" << lines;
+        << int(d.padLayout) << "\nperf_panel=" << d.perfPanel
+        << "\nperf_panel_corner=" << int(d.perfPanelCorner) << "\nperf_panel_wide="
+        << d.perfPanelWide << "\nperf_panel_opacity=" << d.perfPanelOpacity << "\n" << lines;
     Settings_Load(g_file.string());
 }
 
@@ -218,12 +220,55 @@ static void Values()
     }
     Check(ladder == "OFF 30 60 60 120 120 120 ", "a saved cap reads as the screen can show it: " + ladder);
 
+    // The performance panel's own rows: only while there is a panel.
+    Load("");
+    c = At(Row::PerfPanelCorner, m);
+    Check(Press(kRight, m, c).changed == Row::Count && Press(kY, m, c).changed == Row::Count &&
+              Look(Row::PerfPanelCorner, m, c).idle && Saved("perf_panel_corner=0"),
+          "with the performance panel off its options are grey and do nothing");
+    Env("CW_PACING_GRAPH", "1");
+    Check(!Look(Row::PerfPanelCorner, m, c).idle, "CW_PACING_GRAPH counts as on");
+    Env("CW_PACING_GRAPH", nullptr);
+    Load("perf_panel=1\n");
+    Check(Value(Row::PerfPanelCorner, m) == "TOP LEFT" && Value(Row::PerfPanelOpacity, m) == "100%",
+          "the performance panel starts where it always was, solid");
+    c = At(Row::PerfPanelOpacity, m);
+    Press(kLeft, m, c);
+    Check(Saved("perf_panel_opacity=70"), "one step down is 70%");
+    Press(kLeft, m, c);
+    Press(kLeft, m, c);
+    Check(Saved("perf_panel_opacity=50"), "then 50%, where it stops");
+    c = At(Row::PerfPanelCorner, m);
+    Press(kLeft, m, c);
+    Check(Saved("perf_panel_corner=3") && Value(Row::PerfPanelCorner, m) == "BOTTOM RIGHT",
+          "the corners go round");
+    c = At(Row::PerfPanelLayout, m);
+    Check(Value(Row::PerfPanelLayout, m) == "VERTICAL" && (Press(kRight, m, c), true) &&
+              Saved("perf_panel_wide=1") && Value(Row::PerfPanelLayout, m) == "HORIZONTAL",
+          "and its parts go side by side");
+    Load("perf_panel=1\nperf_panel_corner=2\nperf_panel_wide=1\nperf_panel_opacity=50\n");
+    Settings_SetFov(3);
+    const std::string four = ReadAll(g_file);   // as the setting above wrote it
+    Load("");
+    std::ofstream(g_file, std::ios::binary) << four;
+    Settings_Load(g_file.string());
+    Check(Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::BottomLeft &&
+              Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 50 && Settings_Fov() == 3,
+          "all four are saved and come back");
+    for (int t = 0; t < int(Tab::Count); ++t)
+        Check(int(Rows(Tab(t), m).size()) <= kLauncherRows, "the launcher has room for tab " +
+              std::to_string(t));
+    Load("perf_panel_opacity=60\n");
+    Check(Settings_PerfPanelOpacity() == 100, "an opacity the menu does not have is refused");
+
     // Every row, both directions, as far as it goes and one more.
     Load("");
     m = Screen(2560, 1440, false);
     for (int r = 0; r < int(Row::Count); ++r)
     {
         const Row row = Row(r);
+        if (row > Row::PerfPanel)
+            Settings_SetPerfPanel(true);   // its options move only while it is on
         c = At(row, m);
         const std::string before = Value(row, m, c);
         bool honest = true;
@@ -271,7 +316,8 @@ static void Values()
                Settings_Fov() == -3 && Settings_CrowdLodX10() == 5 &&
                Settings_ShadowBiasX100() == 100 && Settings_MouseSens() == 8 &&
                Settings_Language() == 5 && Settings_PadLayout() == CzPadLayout::Auto &&
-               !Settings_PerfPanel();
+               !Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::TopLeft &&
+               !Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 100;
     };
     Check(kept(), "an old settings file loads with every value kept");
     const auto written = fs::last_write_time(g_file);
@@ -626,7 +672,8 @@ static void Layout(const char* dump)
         { 1, "en" }, { 4, "fr" }, { 6, "it" }, { 5, "es" }, { 2, "ja" }, { 7, "ko" } };
     // The widest values each row can hold, and the plain defaults.
     const std::string wide = "display_mode=2\nres_w=3840\nres_h=2160\nshadow_tier=1\nmsaa=4\n"
-                             "fps_cap=480\nfov=-10\nmouse_sens=10\n";
+                             "fps_cap=480\nfov=-10\nmouse_sens=10\nperf_panel=1\n"
+                             "perf_panel_corner=2\nperf_panel_wide=1\n";
     for (const auto& lang : kLanguages)
         for (const std::string& file : { std::string(), wide })
             for (int variant = 0; variant < 16; ++variant)

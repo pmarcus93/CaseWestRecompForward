@@ -69,8 +69,8 @@ static Image Draw(const char* name, int scale, bool bgra, PacingGraph::Info info
 {
     Image im;
     im.scale = scale;
-    im.w = PacingGraph::kLogicalW * scale;
-    im.h = PacingGraph::kLogicalH * scale;
+    im.w = PacingGraph::LogicalW(info.wide) * scale;
+    im.h = PacingGraph::LogicalH(info.wide) * scale;
     im.px.assign(size_t(im.w) * im.h * 4 + 64, 0xCD);   // 64 bytes past the end must stay
     info.refreshHz = 120.0;
     info.capFps = 30;
@@ -115,18 +115,32 @@ int main(int argc, char** argv)
     s.lowPower = true;
     s.panelMs = 10.5;
     g_stats = s;
-    const PacingGraph::Info info;
-    for (const int scale : { 1, 2 })
+    PacingGraph::Info info;
+    for (int variant = 0; variant < 8; ++variant)
     {
-        const Image im = Draw(scale == 1 ? "full" : "full_2x", scale, scale == 2, info);
+        const int scale = variant & 1 ? 2 : 1;
+        info.wide = variant & 2;
+        info.opacity = variant & 4 ? 50 : 100;
+        const std::string name = std::string("full") + (info.wide ? "_wide" : "") +
+                                 (scale == 2 ? "_2x" : "") + (info.opacity < 100 ? "_50" : "");
+        std::printf("%s\n", name.c_str());
+        const Image im = Draw(name.c_str(), scale, scale == 2, info);
         Check(Has(im, "CPU 100% OF 128 CORES  GPU 100%  MEM 12.3 GB"), "the whole machine on one line");
         Check(Has(im, "GAME LOGIC") && Has(im, " 12.3 MS") && Has(im, "RENDERER") &&
                   Has(im, "133.7 MS") && Has(im, " 48.9 MS"),
               "each part and its time");
         Check(Has(im, "HEAT CRITICAL  LOW POWER ON  THIS PANEL 10.5 MS"), "the last line is whole");
         Check(!Has(im, "N/A"), "and nothing is missing");
+        // Only the background fades: its corner has the opacity asked for, and the brightest
+        // dot of the text is solid.
+        const uint8_t back = uint8_t(info.opacity * 255 / 100);
+        bool textSolid = true;
+        for (size_t i = 0; i < size_t(im.w) * im.h; ++i)
+            textSolid &= im.px[i * 4 + 1] < 200 || im.px[i * 4 + 3] == 255;
+        Check(im.At(0, 0)[3] == back && textSolid, "the background is as solid as asked, the text always");
     }
 
+    info = {};
     g_stats = PerfStats::Snapshot{};
     g_stats.ready = true;
     g_stats.frameMs = 33.3;
