@@ -2969,3 +2969,50 @@ distance and no message is read during an update. It passes under the thread san
 faults put in on purpose.
 
 **Owed:** the game itself, on both sides, then a play session with sound, Windows and Linux.
+
+## §WW: The log names the heap that runs out (Case Zero: `5e6fa84`, `34ff589`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `5e6fa84`, `34ff589` |
+| **Change** | A failed allocation logs the heap's number and name, the bytes asked, and the free and largest free bytes, at most six lines for each heap. No heap size changes |
+| **Why** | When a heap is full the title's allocator reads the block it did not get, at guest 0x1C, and the game crashes. The crash report cannot say which heap it was |
+| **Files** | `runtime/cpu/heap_watch.cpp` (new), `runtime/CMakeLists.txt`, `tools/heap_watch_test.cpp` (new) |
+| **To measure** | `CW_HEAP_WATCH=1`: each heap once with its size, then each new low of its largest free block of 1% of the heap or more, at most once a second. It walks the free lists under the title's lock, so take no frame times from such a run |
+
+The lines:
+
+```
+[gameheap] out of memory: heap N "name" (size S): asked A bytes, free F, largest free L
+[heapwatch] T s heap N "name": size S, free F, largest free L (first)
+```
+
+**Guest addresses**, all found in this image. Case Zero's allocator family has no match here by instruction shape, so
+each was read from the code:
+
+| What | Here | Evidence |
+|---|---|---|
+| Allocator | `sub_82791878` | Size in r3, flags in r4, heap in r5. Takes the heap lock, calls one of the two block finders with the heap number, and reads the block's address at +0x1C of what it got, also when it got nothing |
+| Block finders | `sub_82790438`, `sub_82790560` | Only the allocator calls them. When no free block fits they release the lock, call the report below and return 0 |
+| Report of a full heap | `sub_8278ED00` | Size in r3, heap in r4. Only the two finders call it, once each. Prints `out of memory! heap: = %d "%s", size requested = %d, total_free = %d, largest_free = %d`, unless the byte at `0x82A02F0C` is set. That byte is 1 in the image, so the title says nothing |
+| Total free bytes | `sub_82788FE0` | The report passes its answer as `total_free` |
+| Largest free block | `sub_82788F28` | The report passes its answer as `largest_free`, with 16 as the alignment |
+| Heap lock | `0x82AA1B90` | Both queries take it with `sub_8285B3E0` and release it with `sub_827772E8`, which are the system's critical section calls. A thread may take it again |
+| Sizes, names | `0x82A88180`, `0x82A055A0` | `sub_82790278` makes a heap and stores its r4 (size) and r5 (name) there by heap number. Its callers pass "Streaming world heap", "SW Texture heap" and "Zombie heap" in r5. `sub_82782E20` removes a heap and sets its size to 0 |
+
+**What differs from Case Zero:** there the line comes from the title's assert in the allocator. The allocator here has
+no such assert, so the hook is on the title's own report. The numbers of one line are read under one hold of the lock.
+A heap that is removed and made again with another size or name starts again in the watch.
+
+**Limits:** the bytes asked are rounded up to 16 by the allocator. Free blocks inside a heap's pools of
+small blocks do not count as free. A name made at run time shows as `?`. The last 1% of a heap can be used without a
+`[heapwatch]` line.
+
+**Checked:** `--smoke` passes. `heap_watch_test` runs the hooks against invented heaps, with and without the watch, and
+fails with each of six faults put in on purpose. A throwaway program ran them on the title's own allocator, heap maker
+and queries with the real image in memory: of a 4 MB heap with 1,193,776 bytes free, 3,000,000 bytes failed with the
+right line, 1,193,777 failed, and exactly 1,193,776 were given.
+
+**Owed:** the game itself. A play session with `CW_HEAP_WATCH=1` through the largest areas, to see how low the
+"Streaming world heap" gets. Case Zero found 1.3 MB of its heap free after loading the street of Case 0-2, and
+made it 8 MB larger for that reason. Case West's is not measured and not changed.

@@ -353,6 +353,7 @@ add_executable(cw_runtime
     cpu/havok_threads.cpp            # Case Zero part 118 (imported part 12): the Havok worker count (CW_HAVOK_WORKERS) — addresses re-derived here
     cpu/ring_kick.cpp                # the guest's ring kick ends the walk's nap (CW_PUMP_WAKE); address re-derived here
     cpu/audio_ask.cpp                # a question to the audio thread is read at once (CW_AUDIO_ASK_FAST=0); addresses re-derived here
+    cpu/heap_watch.cpp               # names the title heap that runs out; CW_HEAP_WATCH=1 measures them all; addresses re-derived here
     cpu/refresh_rate_sync.cpp        # the game's cached refresh rate follows a live cap change (CW_NO_REFRESH_SYNC=1); address re-derived here
     cpu/storage_device_button.cpp    # the console's storage device prompts stay hidden (CW_STORAGE_DEVICE_BUTTON=1 shows them)
     cpu/leaderboard_flush.cpp        # Case Zero 8f23fb6 (imported 2026-09-17): the PP board flush timer 360 s -> 2 s (CW_LEADERBOARD_FLUSH_S) + its trace — five addresses and both struct offsets re-derived here (board 0, not 1)
@@ -886,5 +887,13 @@ target_include_directories(audio_route_test PRIVATE audio)
 add_executable(audio_ask_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/audio_ask_test.cpp cpu/audio_ask.cpp)
 target_include_directories(audio_ask_test PRIVATE cpu
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+    $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+
+# THE HEAP LOG (tools/heap_watch_test.cpp), against invented heaps. Run it also with
+# CW_HEAP_WATCH=1. Exit 1 = a check failed.
+add_executable(heap_watch_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/heap_watch_test.cpp cpu/heap_watch.cpp)
+target_include_directories(heap_watch_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
     $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
