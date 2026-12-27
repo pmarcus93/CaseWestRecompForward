@@ -2127,7 +2127,7 @@ when the GPU has finished, not when the frame is shown. Judge pacing there with 
 
 * There is no name for the engine's state here, so every P line ends in `?`. `title_bench.py` finds the
   title screen by its draws instead: about 135 a frame while it loads, 730 or more on the title.
-* There was no `CW_SETTINGS_FILE` then (added in §XX). `title_bench.py --settings` copies the file into a save folder of the
+* There was no `CW_SETTINGS_FILE` then (added in §43). `title_bench.py --settings` copies the file into a save folder of the
   run's own.
 * The graph uses the font the menus already share.
 
@@ -2488,7 +2488,7 @@ the title wrote. When a dropped run was longer than the saved copy, the draw reu
 polygons stretched across the screen. Case Zero shipped that for a day.
 
 **What differs from Case Zero:** nothing in the logic. `win_sample_thread.py` was not here, so its part of
-`f9cf90b` was left out (it came with §XX). This title never names its threads, so on Windows only the runtime's own carry names.
+`f9cf90b` was left out (it came with §43). This title never names its threads, so on Windows only the runtime's own carry names.
 
 **Not taken from #33:** `a392a44` (profile-guided builds, no gain in Case Zero) and `4f9454e` (plain guest
 accesses on Windows, a story of its own).
@@ -2603,7 +2603,58 @@ No run had a fault or a missing shader.
 
 **Owed:** power use, Linux on arm64.
 
-## §XX: The performance panel, and more diagnostics (Case Zero #37, #38, #46, #47), 2026-12-27
+## §42: The launcher installs only this game, and says why it refuses (Case Zero #29), 2026-12-27
+
+| | |
+|---|---|
+| **From** | #29: `e94bb42`, `1db75c5`, `5aca9b7`, `1dc76ef`, `d440bd4`, read at `5afe659`. The rest of #29 is in §22 |
+| **Change** | The install reads the title ID and content type before it writes anything. It takes a file or a folder, dropped or picked in the system's file window. The copy shows progress. A game that cannot start after PLAY says so in a message box |
+| **Why** | Any file starting with LIVE, CON or PIRS was copied and unpacked, so Case Zero's package went into this game's folder |
+| **Files** | `runtime/host/package_install.*` and `file_picker*` (new), `first_run.cpp`, `stfs_extract.cpp`, `host_paths.*`, `window.*`, `ui_strings.*`, `settings_menu_draw.cpp`, `runtime/main.cpp`, `tools/package_install_test.cpp` (new) |
+| **Control** | None. `CW_LAUNCHER_PAD_TEST=DROP:path` drops a file or a folder without a mouse |
+
+| given | the launcher says |
+|---|---|
+| another game, Case Zero, or an update for this one | that package is not Dead Rising 2: Case West |
+| a file that is no package, or ends inside its header | that file is not an Xbox 360 package |
+| a folder without the game | the game is not in that folder |
+| a file the system will not open | could not open that file, and the system's reason |
+| a package cut short | install failed: the package is cut short. The launcher's copy is deleted, the player's stays |
+| a disk that is full, or a folder that cannot be written | could not copy, or install failed, with the system's reason |
+
+The first run check asks the same question of `assets/package`, and skips a copy that was stopped.
+
+**Case Zero's values that were still here:** the first run messages named the folder `58410A8D` and 825 MB.
+This game is `58410B00`. The package is 1,224,163,328 bytes and unpacks to 305 files of 1,216,219,768 bytes.
+The unpack time in the message was Case Zero's and is gone.
+
+**What differs from Case Zero:** the message for a file that will not open. The reason comes first when an
+unpack fails, because the box shows 54 characters. The last bytes of each unpacked file are checked, so a
+disk that fills up there is seen. Every drop is logged when it arrives. The test runs the real unpack on a
+small made-up package, where Case Zero's uses a stand-in. After an error with the game installed, the first
+press clears the error, as before here. The iPad part of the file window is left out.
+
+**Free space is not checked first,** as in Case Zero. The box says 3 GB before the install starts.
+
+**Already here:** the settings panel centred on tall screens (`e8412cc`), in §22.
+
+**The drop that left no trace:** the launcher did listen for drops, and logged a refusal, a failure or a
+success. It logged nothing when the drop arrived. Why that one left nothing is not known. If it happens
+again without a `[launcher] dropped:` line, the system never delivered it.
+
+**Guest addresses:** none.
+
+**Checked** (Apple Silicon Mac):
+- `package_install_test` passes. With the title ID check removed, 5 of its checks fail.
+- `settings_menu_test` passes: every new text fits its box in every language.
+- The real package was found in a folder, copied and unpacked outside the launcher. All 305 files are the
+  same as the installed game's.
+- `cw_runtime --smoke` passes.
+
+**Owed:** all of it in the launcher's window: a drop, the file window, each refusal, the message box after
+PLAY. Windows and Linux builds. A disk that is really full.
+
+## §43: The performance panel, and more diagnostics (Case Zero #37, #38, #46, #47), 2026-12-27
 
 | | |
 |---|---|

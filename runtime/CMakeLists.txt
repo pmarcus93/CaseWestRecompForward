@@ -396,6 +396,8 @@ add_executable(cw_runtime
     "${XENOS_ROOT}/XenosRecomp/shader_recompiler.cpp"   # XenosRecomp's own translator
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/file_picker.cpp             # the launcher's Browse: the system's open-file window (macOS: file_picker_mac.mm)
+    host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
     gpu/d3d_draw_stub.cpp
@@ -618,6 +620,13 @@ if(APPLE)
     target_link_libraries(cw_runtime PRIVATE "-framework Foundation")
 endif()
 
+# The open-file window on macOS. Objective-C++ because AppKit has no C API.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework AppKit")
+endif()
+
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.
 # They live in kernelbase.dll and are NOT exported by kernel32.lib — the import
@@ -631,7 +640,8 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization)
+    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
     # multiply-high and divide lower to __int128), and clang-cl does NOT link its own
@@ -795,6 +805,14 @@ if(APPLE)
     target_compile_definitions(crash_stack_test PRIVATE
         $<TARGET_PROPERTY:ppc_image,INTERFACE_COMPILE_DEFINITIONS>)
 endif()
+
+# THE INSTALL'S CHECK (tools/package_install_test.cpp): which file is the game, what an
+# interrupted copy leaves, and a whole and a cut package through the real unpack. Makes its
+# own packages, so it needs no game data. Exit 1 = a prediction failed.
+add_executable(package_install_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_install_test.cpp
+    host/package_install.cpp host/stfs_extract.cpp host/host_paths.cpp)
+target_include_directories(package_install_test PRIVATE host)
 
 # miniz (thirdparty/miniz, public domain): only the deflate + PNG-writing half is wanted.
 # The zlib-compatible names are switched off so they cannot collide with the zlib the

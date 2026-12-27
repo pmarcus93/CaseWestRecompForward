@@ -111,11 +111,17 @@ enum class UiStr
     InstallHow,
     InstallSize,
     Installing,
-    CopyingPackage,
-    Unpacking,         // printf: "%u OF %u MB"
+    Copying,           // printf: "%u OF %u MB", and the next one too
+    Unpacking,
+    CouldNotRead,
     NotAPackage,
+    OtherGame,
+    NotInFolder,
+    RightPackage,
     CouldNotCopy,
     InstallFailed,
+    NoPicker,
+    DropInstead,
     Count
 };
 

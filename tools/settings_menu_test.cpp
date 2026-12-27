@@ -725,14 +725,17 @@ static void Layout(const char* dump)
                 // The launcher's box in every state it can be in.
                 using B = LauncherBox;
                 std::vector<B> boxes = { { B::Install, "", "", "" } };
-                for (const UiStr s : { UiStr::NotAPackage, UiStr::CouldNotCopy,
-                                       UiStr::InstallFailed })
-                    boxes.push_back({ B::Problem, UiText(s), UiText(UiStr::InstallHow),
+                for (const UiStr s : { UiStr::CouldNotRead, UiStr::NotAPackage, UiStr::OtherGame,
+                                       UiStr::NotInFolder, UiStr::CouldNotCopy, UiStr::InstallFailed })
+                    boxes.push_back({ B::Problem, UiText(s), UiText(UiStr::RightPackage),
                                       UiText(UiStr::InstallSize) });
-                char line[64];
-                std::snprintf(line, sizeof line, UiText(UiStr::Unpacking), 1000u, 1000u);
-                for (const char* l : { UiText(UiStr::CopyingPackage), (const char*)line })
-                    boxes.push_back({ B::Busy, UiText(UiStr::Installing), l, "", 0.6f });
+                boxes.push_back({ B::Problem, UiText(UiStr::NoPicker), UiText(UiStr::DropInstead), "" });
+                for (const UiStr s : { UiStr::Copying, UiStr::Unpacking })
+                {
+                    char line[64];
+                    std::snprintf(line, sizeof line, UiText(s), 1000u, 1000u);
+                    boxes.push_back({ B::Busy, UiText(UiStr::Installing), line, "", 0.6f });
+                }
                 for (size_t b = 0; b < boxes.size(); ++b)
                     look(DrawLauncher(m, {}, boxes[b]), kLauncherW, kLauncherH,
                          std::string("box_") + lang.name + "_" + std::to_string(b) +

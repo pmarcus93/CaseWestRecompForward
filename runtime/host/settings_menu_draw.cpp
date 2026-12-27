@@ -271,7 +271,7 @@ Picture DrawLauncher(const Machine& m, const Cursor& c, const LauncherBox& box)
             d.Box(bx, by, bw, bh, kBox);
             d.Outline(bx, by, bw, bh, 2, kGold);
             d.Centered(ix, iw, by + 14, UiText(UiStr::InstallTheGame), 2, kCream);
-            d.Centered(ix, iw, by + 40, UiText(UiStr::InstallHow), 2, kGold);
+            d.Centered(ix, iw, by + 40, With(UiStr::InstallHow, KeyName(kA, m)), 2, kGold);
             d.Centered(ix, iw, by + 66, UiText(UiStr::InstallSize), 2, kDim);
             break;
         case LauncherBox::Problem:
