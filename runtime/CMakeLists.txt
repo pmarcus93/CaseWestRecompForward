@@ -759,6 +759,18 @@ add_executable(settings_menu_test EXCLUDE_FROM_ALL
     host/refresh_caps.cpp host/ui_strings.cpp host/ui_font.cpp)
 target_include_directories(settings_menu_test PRIVATE host)
 
+# THE CRASH REPORT'S HOST CALL STACK (tools/crash_stack_test.cpp), checked with a real fault in
+# a child process. Apple only, like that part of the report; not built by default.
+if(APPLE)
+    add_executable(crash_stack_test EXCLUDE_FROM_ALL
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tools/crash_stack_test.cpp cpu/crash_report.cpp)
+    target_include_directories(crash_stack_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+        $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(crash_stack_test PRIVATE
+        $<TARGET_PROPERTY:ppc_image,INTERFACE_COMPILE_DEFINITIONS>)
+endif()
+
 # miniz (thirdparty/miniz, public domain): only the deflate + PNG-writing half is wanted.
 # The zlib-compatible names are switched off so they cannot collide with the zlib the
 # static libcurl of the release legs carries; the archive and stdio halves are dead

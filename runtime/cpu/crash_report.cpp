@@ -47,6 +47,10 @@
 #else
 #include <dlfcn.h>
 #include <signal.h> // ucontext_t; macOS refuses <ucontext.h> without _XOPEN_SOURCE
+#if defined(__APPLE__)
+#include <execinfo.h>
+#include <pthread.h>
+#endif
 #include <unistd.h>
 #if defined(__linux__)
 #include <ucontext.h>
@@ -282,6 +286,40 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
     // death with no output.
     Emit(b, n);
     n = 0;
+
+#if defined(__APPLE__)
+    // The host's own call stack. A fault inside a system library, such as the graphics
+    // driver, leaves one address there and no way to tell which of our calls led to it, and
+    // macOS writes no crash report of its own, because this handler ends the process.
+    // Offsets are from the image's load address: atos -o <binary> -offset <offset>.
+    // The first frames are this handler's, and the next is the CALLER of the function that
+    // faulted: that one is on the "host pc" line above. backtrace() may allocate, like dladdr above.
+    {
+        char name[64] = {};
+        pthread_getname_np(pthread_self(), name, sizeof name);
+        n = Append(b, int(sizeof b), n, "host thread \"%s\", host backtrace:\n", name);
+        void* pcs[40];
+        const int count = backtrace(pcs, 40);
+        for (int i = 0; i < count; ++i)
+        {
+            Dl_info di{};
+            const bool known = dladdr(pcs[i], &di) && di.dli_fname;
+            const char* slash = known ? strrchr(di.dli_fname, '/') : nullptr;
+            n = Append(b, int(sizeof b), n, "  %2d %s + 0x%llX %s\n", i,
+                       known ? (slash ? slash + 1 : di.dli_fname) : "?",
+                       (unsigned long long)((uintptr_t)pcs[i] -
+                                            (known ? (uintptr_t)di.dli_fbase : 0)),
+                       known && di.dli_sname ? di.dli_sname : "");
+            if (n > int(sizeof b) - 512)
+            {
+                Emit(b, n);
+                n = 0;
+            }
+        }
+        Emit(b, n);
+        n = 0;
+    }
+#endif
 
     PPCContext* ctx = g_ppcContext;
     if (!ctx)
