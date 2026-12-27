@@ -1,6 +1,6 @@
 # Release notes: v1.5.0-alpha.1
 
-**Published 2026-12-27.** The body is the text below the first `---`. This part is the internal record, filled in as
+**For the release of 2026-12-27.** The body is the text below the first `---`. This part is the internal record, filled in as
 each file is built.
 
 | artifact | machine | built from | gates | played by a person |
@@ -21,6 +21,7 @@ v1.1.2, so the text says to install the game again.
 
 - **The freeze on Apple Silicon Macs is fixed.** In a crowded test level, v1.1.2 froze or crashed in 9 of 15 runs, and this version in none of 10.
 - **Smoother play:** even frame times with VSync and a frame cap, shorter hitches, and less work for your processor and graphics chip.
+- **Better use of memory:** textures from places you have left no longer pile up, and the game has more room to load its world. This could prevent crashes and slowdowns in long sessions.
 - **One settings menu**, the same in the launcher and in the game, for mouse, keyboard or controller.
 - **PlayStation and Nintendo buttons** in the menus and the game's prompts.
 - **A sharp picture on Macs**, in the launcher and in the game.
