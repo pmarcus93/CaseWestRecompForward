@@ -2931,3 +2931,41 @@ changes the output during play ran with SDL's silent driver and invented answers
 output, kept it when SDL did not know a name, and went back to the default. The game builds and passes `--smoke`.
 
 **Owed:** a Windows build, then a DualSense on USB, connected before the start and during play, on both sides.
+
+## §ZZ: A question to the audio thread is answered at once (Case Zero #57: `2427551`, `e67f697`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `2427551`, `e67f697` (only the two right sleeps are touched), `c02ead3` (on by default). The rest of that pull request is not taken |
+| **Change** | When a thread waits for an answer from the audio thread, the audio thread's sleep is interrupted. It reads its messages, then sleeps until its next tick as before |
+| **Why** | The audio thread reads its messages once every 10 ms tick, so each question could cost the main thread a whole tick. Questions in a row cost one each |
+| **Files** | `runtime/cpu/audio_ask.cpp` (new), `runtime/CMakeLists.txt`, `tools/audio_ask_test.cpp` (new) |
+| **Control** | `CW_AUDIO_ASK_FAST=0`. The log names the side in use |
+| **To compare** | `CW_AUDIO_ASK_TRACE=1`, on both sides: `[audioask] 10 s: N questions, N ms in all, longest N ms, N of 3 ms or more` |
+
+**Guest addresses**, all found in this image. Four functions have the same instructions as Case Zero's over their
+whole length, apart from addresses, and each is the only match in the image:
+
+| Function | Here | Case Zero | Evidence |
+|---|---|---|---|
+| Audio thread loop | `sub_827EEDE0` | `sub_82761740` | 92 of 92 instructions, one match. `sub_827EF720` creates a thread at this address with the name "Audio Thread". 160 byte frame in both |
+| One turn of the wait | `sub_8279BC68` | `sub_82710568` | 34 of 34, one match. One caller, the wait below. 96 byte frame, ends in a 1 ms sleep |
+| Sleep | `sub_827773D0` | `sub_82787908` | 5 of 5, one match. Called for the tick in the loop and for the 1 ms in the turn, once in each. It has no frame, which is how the two are told apart |
+| Read the messages | `sub_827DE9B0` | `sub_82753B68` | **Not the same code:** 104 instructions here, 102 there. Found from the loop, which calls both at the same two places and nothing else in the image calls it. The two extra instructions pass a message number by its address. It takes only the audio system, as there |
+| Ask and wait | `sub_827DEB50` | `sub_82753D00` | 110 of 110, one match. Same structure offsets. Only timed here |
+
+The object that owns the thread is one field larger here from +0x88 on. The hooks read no field of it.
+
+**What differs from Case Zero:** the time spent in the two sleeps still counts as sleep in the `[fps]` line, and the
+trace line is new. Case Zero measured with its hitch recorder, which is not here.
+
+**Measured by Case Zero, not here:** 13 questions in a row took about 130 ms in one frame, and 155 to 167 ms of
+waiting in the frame that quits to the main menu became 0.8 ms. That last frame got little shorter, because the time
+came back as waiting for the renderer (`docs/renderer-idle-wait.md`).
+
+**Checked:** `--smoke` passes, and each hook is in the program once. `audio_ask_test` runs the hooks against a model of
+the title's loop: 100 questions in a row take about 1 ms, and about 1,270 ms with the control. The ticks keep their
+distance and no message is read during an update. It passes under the thread sanitizer, and fails with each of three
+faults put in on purpose.
+
+**Owed:** the game itself, on both sides, then a play session with sound, Windows and Linux.
