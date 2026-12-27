@@ -2467,3 +2467,62 @@ never late at that cap. Five runs, no fault and no missing shader.
 So the rule leaves frames that are on time alone. What it does for late ones is not shown here.
 
 **Owed:** a machine that misses the cap, a Windows build, and a run on a PC with four performance cores.
+
+## §39: Less work and less sharing between the two graphics threads (Case Zero #33, #36), 2026-12-27
+
+| | |
+|---|---|
+| **From** | #33: `76a7f96`, `f9cf90b`, `4b07b98`, `2f8b454`, `5a9fae9`, `aedc6cd`, `ca837cd`, `2d1b75f`. #36: `ff65134`, `fae5a55` |
+| **Change** | The walk writes the constant screen extents itself. A run of vertex constants that changes nothing is dropped. The two threads' counters and cursors have cache lines of their own. The walk runs again right after a vblank. Entering a critical section no longer reads the clock |
+| **Fix that must come with it** | A saved bone palette is reused only when it is long enough for the draw |
+| **Why** | Case Zero measured a 5 to 7.6% shorter frame on a Windows laptop |
+| **Files** | `runtime/gpu/pm4.cpp`, `pump_split.cpp`, `pump_split.h`, `vd.cpp`, `vk_renderer.cpp`, `runtime/kernel/imports.cpp`, `audio.cpp`, `runtime/cpu/thread_budget.*`, `guest_thread.cpp`, `ab_arm.h` (new), `tools/ab_blocks.py` (new), `tools/thread_cpu.py` (new, Windows) |
+| **Control** | `CW_PM4_EXTENT_DIRECT=0`, `CW_PM4_SKIP_SAME_CONST=0`, `CW_VBLANK_REWALK=0`, `CW_VK_PALETTE_BOUND_CHECK=0`. All are on by default. A value set by hand is logged as `[ab] NAME=value` |
+| **Instruments** | `CW_AB=CW_FOO,CW_BAR,NULL:50` alternates switches inside one run, read with `tools/ab_blocks.py`. `CW_VK_VERIFY_STALE=1` counts vertex copies drawn out of date |
+
+**Never take `2f8b454` without `ff65134`.** A skinned draw copies its bones up to the end of the last run
+the title wrote. When a dropped run was longer than the saved copy, the draw reused the short copy and
+polygons stretched across the screen. Case Zero shipped that for a day.
+
+**What differs from Case Zero:** nothing in the logic. `win_sample_thread.py` is not here, so its part of
+`f9cf90b` is left out. This title never names its threads, so on Windows only the runtime's own carry names.
+
+**Not taken from #33:** `a392a44` (profile-guided builds, no gain in Case Zero) and `4f9454e` (plain guest
+accesses on Windows, a story of its own).
+
+**Guest addresses:** none.
+
+**Measured in the game, 2026-12-27, M4 Pro, 30 fps cap, MSAA off, in the tutorial's zombie fight:**
+- **Bones:** the reused copy was too short for 3,079 and 5,661 draws in two runs, and for none with
+  `CW_PM4_SKIP_SAME_CONST=0`. With the check on, `CW_VK_VERIFY_CONST_MEMO=1` reported no stale draw. With it
+  off, it did.
+- **Picture:** three pauses, `CW_PM4_SKIP_SAME_CONST` alternating. The two ways differ in 0 to 5 of 921,600
+  pixels past a 1-level brightness drift. With the bone check off, one of the three pauses had 15,660
+  different pixels, so the comparison can fail.
+- **Stale vertex copies:** 6 in 2.1 million reuses, one frame each.
+- **Stores queued to the draw thread:** about 2,400 to 3,500 a frame before, 23 after.
+- **Time:** nothing to report. At the cap every change is within the noise of the `NULL` switch, with 4 to 9
+  usable blocks each. The walk itself is 0.6 to 1.0 ms of a 33.3 ms frame.
+
+One run with `CW_PM4_SKIP_SAME_CONST=0` had long interrupt waits (up to 11.9 ms a frame) from its middle
+on. They did not come back when that run was repeated once. The cause is not known.
+
+**Frame pacing:** no difference found, but the check turned up a defect that was there before. See the
+correction at the end of this entry.
+
+**Owed:** an uncapped run on macOS, a Windows build and its numbers, Linux.
+
+**Correction to §31 and §38: at 30 fps the frames are not always even.** Both entries give 99.9% or more
+of frames held for exactly four refreshes, from one or two runs. That depended on where the run started.
+Ten short runs on the title screen, fullscreen, in front, at 120 Hz, alternating the build before this
+entry and this one:
+
+| build | even runs (98 to 100%) | uneven runs (about 50 to 85%) |
+|---|---|---|
+| before §39 | 2 of 5 | 3 of 5 |
+| §39 | 4 of 5 | 1 of 5 |
+
+The uneven runs hold frames for 3 and 5 refreshes. In all of them the present call comes about 4.4 to
+7.2 ms before a refresh. That point drifts by about 0.1 ms every five seconds, so a run can also start
+even and turn uneven. The position is not the whole cause: one earlier run was even at 4.3 to 4.5 ms.
+Five runs a side are too few to say that either build is better. **Open.**
