@@ -156,6 +156,7 @@ bool Host_ProgressBegin(const char*) { return false; }
 void Host_ProgressUpdate(const char*, float) {}
 void Host_ProgressEnd() {}
 bool Host_RunLauncher(const std::string&) { return true; }
+void Host_ShowBootFailure(const std::string&) {}
 void Host_DiagVideo()
 {
     fprintf(stderr, "[diag] sdl: built with -DCW_WINDOW=OFF — no SDL in this binary\n");
@@ -2117,6 +2118,24 @@ bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
 }
 } // namespace
 
+static bool RealDisplay()
+{
+    const char* drv = SDL_GetCurrentVideoDriver();
+    return drv && strcmp(drv, "dummy") != 0 && strcmp(drv, "offscreen") != 0;
+}
+
+void Host_ShowBootFailure(const std::string& why)
+{
+    if (getenv("CW_NO_WINDOW") || !RealDisplay())
+        return;
+    std::string msg = why;
+    if (const std::string log = HostPaths::Utf8(LogFile::Path()); !log.empty())
+        msg += "\n\nLog: " + log;
+    fprintf(stderr, "[launcher] boot failure dialog shown\n");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dead Rising 2: Case West could not start",
+                             msg.c_str(), nullptr);
+}
+
 bool Host_RunLauncher(const std::string& xexPath)
 {
     if (getenv("CW_NO_WINDOW"))
@@ -2135,11 +2154,10 @@ bool Host_RunLauncher(const std::string& xexPath)
     // the clean-container gate's first-run refusal step before this check existed:
     // the header's "must never take a gate run hostage" promise needs all THREE
     // guards, not two.
-    if (const char* drv = SDL_GetCurrentVideoDriver();
-        drv && (strcmp(drv, "dummy") == 0 || strcmp(drv, "offscreen") == 0))
+    if (!RealDisplay())
     {
         fprintf(stderr, "[launcher] SDL video driver is '%s' (no real display) — "
-                        "continuing without the launcher\n", drv);
+                        "continuing without the launcher\n", SDL_GetCurrentVideoDriver());
         return true;
     }
     const float opened = SmallWindowScale(0, SettingsMenu::kLauncherW,   // opens on display 0
@@ -3123,7 +3141,7 @@ void Host_ShowRendererFailure(const char* why)
                : std::string("What failed: see the [vk] lines in the log.\n\n");
     msg += "The usual fix is the newest graphics driver from AMD, Intel or NVIDIA's own "
            "website (not Windows Update). On a laptop with two GPUs, update both.\n\n";
-    const std::string log = LogFile::Path().string();
+    const std::string log = HostPaths::Utf8(LogFile::Path());
     if (!log.empty())
         msg += "Log: " + log + "\n";
     msg += "Please attach that log to a bug report.";

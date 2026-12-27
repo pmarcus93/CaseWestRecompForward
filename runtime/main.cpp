@@ -572,10 +572,15 @@ int main(int argc, char** argv)
     // player's double-click gets it and no dev recipe changes. The settings need
     // their home decided before the launcher edits them; the same calls run again
     // below on the normal path and are idempotent (the migration guards itself).
+    bool fromLauncher = false;
+    static const char* const kDamagedGame =
+        "The game's program file (default.xex) is damaged, or is not Dead Rising 2: Case "
+        "West's.\n\nDrop your package on the launcher to install it again.";
     {
         const char* l = getenv("CW_LAUNCHER");
         if (l && *l && strcmp(l, "0") != 0)
         {
+            fromLauncher = true;
             ContentSetRootFromGameDir(HostPaths::Game().string());
             Settings_Load((ContentSettingsDir() / "cw_settings.txt").string());
             if (!Host_RunLauncher(xexPath))
@@ -606,6 +611,7 @@ int main(int argc, char** argv)
         // part 85): §2.3 asks for a moving bar, because the player this runs for
         // may have no console at all. Begin refuses harmlessly when headless.
         bool progressWindow = false;
+        std::string unpackError;
         {
             const char* noExtract = getenv("CW_NO_STFS_EXTRACT");
             std::error_code ec;
@@ -616,15 +622,14 @@ int main(int argc, char** argv)
                 FirstRun::FoundPackage(&pkg))
             {
                 progressWindow = Host_ProgressBegin("PREPARING FIRST RUN");
-                std::string err;
-                if (!StfsExtract::Extract(pkg, HostPaths::Game(), err,
+                if (!StfsExtract::Extract(pkg, HostPaths::Game(), unpackError,
                         [](uint64_t doneB, uint64_t totalB) {
                             char l[64];
                             snprintf(l, sizeof l, "UNPACKING GAME DATA - %u OF %u MB",
                                      unsigned(doneB >> 20), unsigned(totalB >> 20));
                             Host_ProgressUpdate(l, totalB ? float(double(doneB) / double(totalB)) : 1.f);
                         }))
-                    fprintf(stderr, "[extract] FAILED: %s\n", err.c_str());
+                    fprintf(stderr, "[extract] FAILED: %s\n", unpackError.c_str());
             }
         }
         // Release D.3: a missing shader cache stops being a refusal the moment the
@@ -674,7 +679,19 @@ int main(int argc, char** argv)
         if (progressWindow)
             Host_ProgressEnd();
         if (!FirstRun::Gate(renderer, xexPath))
+        {
+            // The console text the gate just printed is all a developer needs. A player who
+            // pressed PLAY has no console: tell them in a window, and when the unpack is
+            // what failed, tell them that and not which Python command to run.
+            if (fromLauncher)
+                Host_ShowBootFailure(
+                    unpackError.empty()
+                        ? FirstRun::Explain(FirstRun::Check(xexPath), xexPath)
+                        : "The game could not be unpacked from its package.\n\n" + unpackError +
+                              "\n\nThe package may be damaged. Install it again from "
+                              "your own copy: drop it on the launcher.");
             return 1;
+        }
     }
 
     // Before anything can fault. A SIGSEGV in recompiled code otherwise reports only
@@ -719,6 +736,8 @@ int main(int argc, char** argv)
     if (!cw_timebase::init())
     {
         fprintf(stderr, "runtime: timebase calibration failed\n");
+        if (fromLauncher)
+            Host_ShowBootFailure("The processor's clock could not be measured.");
         return 1;
     }
 
@@ -805,6 +824,8 @@ int main(int argc, char** argv)
                 "hardcodes the retail one and fails silently. See gotcha 15 and "
                 "docs/xenonrecomp-upstream-bugs.md.\n",
                 xexPath, image.base, image.size, image.sections.size());
+        if (fromLauncher)
+            Host_ShowBootFailure(kDamagedGame);
         return 1;
     }
 
@@ -875,6 +896,8 @@ int main(int argc, char** argv)
     if (!g_memory.FindFunction(uint32_t(image.entry_point)))
     {
         fprintf(stderr, "runtime: entry point 0x%zX was not recompiled\n", image.entry_point);
+        if (fromLauncher)
+            Host_ShowBootFailure(kDamagedGame);
         return 1;
     }
 
