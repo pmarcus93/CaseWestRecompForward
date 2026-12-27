@@ -22,6 +22,7 @@
 #include "../cpu/guest_thread.h"
 #include "../kernel/vfs.h"
 #include "../cpu/thread_budget.h"
+#include "../cpu/thread_counters.h"
 
 #include <vulkan/vulkan.h>
 
@@ -2257,6 +2258,7 @@ void GuardWorker(unsigned workerIdx)
             seen = gp.generation;
         }
         const uint64_t busy0 = NowNs();
+        ThreadCounters::Tick("cw-guard");
         // Record chunks FIRST: a chunk blocks THIS frame's submit where a guard job
         // is a prediction for the next frame — the priorities are not symmetric.
         ParRec_WorkerDrain(workerIdx);

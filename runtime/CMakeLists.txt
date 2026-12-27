@@ -335,6 +335,7 @@ add_executable(cw_runtime
     cpu/guest_thread.cpp
     cpu/crash_report.cpp
     cpu/thread_budget.cpp            # one thread budget for the whole runtime (imported from Case Zero part 55)
+    cpu/thread_counters.cpp          # CW_THREAD_COUNTERS: instructions, clock and core type per thread
     cpu/pc_options_cw.cpp            # the Visuals panel's guest-side half (Case Zero part 60, default path only)
     cpu/fe_probe.cpp                 # frontend cFEMeter widget probe (findings 35-39)
     cpu/gap_probe.cpp                # counts calls into the 7 functions with untranslated instructions
