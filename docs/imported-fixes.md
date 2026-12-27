@@ -2870,3 +2870,37 @@ The packet walk and the GPU do not change, as expected. Nothing was measured wit
 Power Mode.
 
 **Owed:** a full play session with movies without a tripwire, frame rate without the cap, Windows and Linux.
+
+## §XX: One barrier pair for a batch of texture uploads (Case Zero #59: `ade64d4`, `2ba0521`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `ade64d4` (barriers), `2ba0521` (buffers freed on a worker) |
+| **Change** | A batch of new textures gets one barrier before all its copies and one after. The memory used to decode 16 or more textures is freed by a worker |
+| **Why** | MoltenVK ends its copy encoder at every barrier, so each texture had an encoder of its own. This matters in a frame where many textures are new, such as the first one after a loading screen |
+| **Files** | `runtime/gpu/vk_renderer.cpp` |
+| **Guest addresses** | None |
+
+| Control | What it brings back | In the log |
+|---|---|---|
+| `CW_VK_TEX_BARRIER_EACH=1` | A barrier pair for each texture | `[vk] texture upload barriers:` at the start, on both sides |
+| `CW_VK_TEX_FREE_INLINE=1` | The draw thread frees the memory before the submit | `[texasync] N textures in one frame, buffers freed ...: N ms`, for 100 textures or more |
+
+**What differs from Case Zero:**
+
+* **The workers really do the freeing.** After it hands the memory over, the draw thread waits for the last staging
+  copies, and helps with whatever is in the queue. In Case Zero that includes the memory it just handed over. Here it
+  leaves that to the workers. In a test of the queue alone, Case Zero's rule gave about two thirds of the buffers back
+  to the draw thread.
+* The transfer queue stays off by default here (§33). Its batches are recorded by the same code.
+
+**Measured by Case Zero, not here** (M4 Pro, 30 fps, 720p): the first frame of the world was on screen for 67 ms with
+a pair for each texture and 50 ms with one pair. Freeing on a worker changed nothing on screen.
+
+**Checked:** builds on macOS, `--smoke` passes. Two throwaway tests on code taken from the file: 2,000 random
+batches keep the layout, the copy order and one entry for each image in a barrier call, and 700 textures make 2
+barrier calls instead of 1,400. That test fails when a repeated texture does not start a new group. The worker queue
+ran 11,680 jobs under the thread, address and undefined behaviour sanitizers with no wrong byte.
+
+**Owed:** a run under the validation layer with synchronization checks, a loading screen on both sides, Windows and
+Linux.

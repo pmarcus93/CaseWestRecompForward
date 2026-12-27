@@ -11913,6 +11913,8 @@ struct TexWorkTask
     TexUploadWork* w = nullptr;
     VkDeviceSize stagingAt = 0;
     bool copy = false;          // false = decode, true = staging memcpy
+    // Set: free these finished jobs, nothing else (FinalizePendingTextures).
+    std::vector<std::unique_ptr<TexDecodeJob>>* retire = nullptr;
 };
 struct TexDecodeState
 {
@@ -13357,16 +13359,30 @@ static void TexWork_WakeWorkers()
     }
 }
 
-bool TexDecode_WorkerDrain(unsigned)
+// The draw thread passes this when it helps out while it waits (TexWork_Wait). It leaves the
+// freeing to the workers: the flush that follows FinalizePendingTextures waits here, and
+// would otherwise take the freeing straight back.
+constexpr unsigned kTexWaiter = ~0u;
+
+bool TexDecode_WorkerDrain(unsigned who)
 {
     TexWorkTask task;
     TexDecodeState& s = TD();
     {
         std::lock_guard<std::mutex> lk(s.queueMx);
-        if (s.queue.empty())
+        auto it = s.queue.begin();
+        if (who == kTexWaiter)
+            while (it != s.queue.end() && it->retire)
+                ++it;
+        if (it == s.queue.end())
             return false;
-        task = s.queue.front();
-        s.queue.pop_front();
+        task = *it;
+        s.queue.erase(it);
+    }
+    if (task.retire)
+    {
+        delete task.retire;
+        return true;             // not counted: nobody waits for it
     }
     if (task.copy)
     {
@@ -13416,7 +13432,7 @@ static void TexWork_Wait(std::atomic<size_t>& total, std::atomic<size_t>& done)
     TexDecodeState& s = TD();
     for (;;)
     {
-        if (TexDecode_WorkerDrain(0))
+        if (TexDecode_WorkerDrain(kTexWaiter))
             continue;
         std::unique_lock<std::mutex> lk(s.doneMx);
         if (done.load(std::memory_order_acquire) >= total.load(std::memory_order_acquire))
@@ -13464,7 +13480,27 @@ void FinalizePendingTextures()
     // below must not submit a copy before its staging bytes exist. They overlap with the
     // finalize loop above, so this usually returns after the last job only.
     TexStage_WaitAll();
+    // Freeing a burst's source copies and decoded pixels here holds up the frame's submit
+    // (Case Zero measured 1.7 to 2.2 ms for some 780 textures). A worker does it instead.
+    // CW_VK_TEX_FREE_INLINE=1 is the control arm.
+    static const bool freeInline = EnvOn("CW_VK_TEX_FREE_INLINE");
+    const size_t burst = s.frameJobs.size();
+    const uint64_t freeT0 = CycNow();
+    if (!freeInline && burst >= 16)
+    {
+        TexWorkTask task;
+        task.retire = new std::vector<std::unique_ptr<TexDecodeJob>>(std::move(s.frameJobs));
+        {
+            std::lock_guard<std::mutex> lk(s.queueMx);
+            s.queue.push_back(task);
+        }
+        TexWork_WakeWorkers();
+    }
     s.frameJobs.clear();
+    if (burst >= 100)
+        fprintf(stderr, "[texasync] %zu textures in one frame, buffers freed %s: %.2f ms\n",
+                burst, freeInline ? "here (CW_VK_TEX_FREE_INLINE)" : "by a worker",
+                double(CycNow() - freeT0) / 1e6);
     s.pendingSlots.clear();
     std::lock_guard<std::mutex> lk(s.doneMx);
     s.jobsDone.store(0);
