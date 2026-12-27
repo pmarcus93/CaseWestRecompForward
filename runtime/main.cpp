@@ -358,6 +358,30 @@ static void ReportOptionFlags()
     g_optionFlagReport.clear();
 }
 
+#if defined(__APPLE__)
+// A BUNDLE USES ONLY ITS OWN DRIVER (Case Zero 0e3eb6a). The Vulkan loader also reads the
+// system's driver directories, and Finder starts an app without XDG_DATA_DIRS, which adds
+// Homebrew's. There Mesa installs KosmicKrisp and llvmpipe, and Homebrew has a MoltenVK of
+// its own, which then loads beside the bundled one. The bundle ships the MoltenVK it was
+// tested with, so the loader gets that manifest alone. A build outside a bundle has no such
+// manifest and keeps the loader's own search. VK_DRIVER_FILES or VK_ICD_FILENAMES in the
+// environment wins. Call it before anything loads Vulkan.
+static void UseBundledVulkanDriver()
+{
+    const std::filesystem::path icd =
+        HostPaths::ShippedDir() / "vulkan" / "icd.d" / "MoltenVK_icd.json";
+    std::error_code ec;
+    if (getenv("VK_DRIVER_FILES") || getenv("VK_ICD_FILENAMES"))
+        fprintf(stderr, "[host] Vulkan driver list from the environment\n");
+    else if (std::filesystem::exists(icd, ec))
+    {
+        setenv("VK_DRIVER_FILES", icd.c_str(), /*overwrite=*/0);
+        fprintf(stderr, "[host] Vulkan driver: the bundled MoltenVK only (%s; set "
+                        "VK_DRIVER_FILES to override)\n", icd.c_str());
+    }
+}
+#endif
+
 int main(int argc, char** argv)
 {
     ConsumeOptionFlags(argc, argv);
@@ -480,6 +504,9 @@ int main(int argc, char** argv)
     if (argc > 1 && strcmp(argv[1], "--diag") == 0)
     {
         LogFile::Begin(HostPaths::Root(), "cw_diag.txt");
+#if defined(__APPLE__)
+        UseBundledVulkanDriver(); // so it reports the driver a run would use
+#endif
         const bool ok = RunDiag();
         LogFile::End();
         return ok ? 0 : 1;
@@ -560,6 +587,7 @@ int main(int argc, char** argv)
         fprintf(stderr, "[host] MoltenVK encodes submits on its own queue "
                         "(CW_MVK_SYNC_SUBMIT=1 is the control)\n");
     }
+    UseBundledVulkanDriver();
 #endif
 
     const std::string xexDefault = HostPaths::GameXex().string();
