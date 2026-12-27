@@ -395,6 +395,7 @@ add_executable(cw_runtime
     "${XENOS_ROOT}/XenosRecomp/shader_recompiler.cpp"   # XenosRecomp's own translator
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/file_picker.cpp             # the launcher's Browse: the system's open-file window (macOS: file_picker_mac.mm)
     host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
@@ -610,6 +611,13 @@ target_include_directories(cw_runtime PRIVATE
 
 target_link_libraries(cw_runtime PRIVATE ppc_image cw_runtime_pgo_iface)
 
+# The open-file window on macOS. Objective-C++ because AppKit has no C API.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework AppKit")
+endif()
+
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.
 # They live in kernelbase.dll and are NOT exported by kernel32.lib — the import
@@ -623,7 +631,8 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization)
+    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
     # multiply-high and divide lower to __int128), and clang-cl does NOT link its own

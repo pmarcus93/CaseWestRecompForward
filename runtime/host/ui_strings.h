@@ -105,6 +105,8 @@ enum class UiStr
     RightPackage,
     CouldNotCopy,
     InstallFailed,
+    NoPicker,
+    DropInstead,
     Count
 };
 

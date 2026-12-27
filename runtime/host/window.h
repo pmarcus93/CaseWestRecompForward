@@ -63,8 +63,8 @@ void Host_ProgressUpdate(const char* line, float fraction);
 void Host_ProgressEnd();
 
 // THE LAUNCHER (part 86, operator request): a small pre-boot window where the player
-// picks the visual settings and can install the game by DROPPING their XBLA package
-// onto it — before any of the boot machinery runs. Runs modally on the calling
+// picks the visual settings and can install the game, by dropping their XBLA package
+// onto it or picking it in the system's file window — before any of the boot machinery runs. Runs modally on the calling
 // (main) thread, edits the same cw_settings.txt the in-game panel writes, and
 // returns true to continue the boot (PLAY) or false to quit (window closed).
 // Enabled by CW_LAUNCHER=1 — which the shipped cw_defaults.env sets, so a player's

@@ -223,6 +223,7 @@ CzPadLayout Host_PadLayout()
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "first_run.h"
+#include "file_picker.h"
 #include "package_install.h"
 #include "stfs_extract.h"
 #include "display_refresh.h"
@@ -2241,7 +2242,7 @@ bool Host_RunLauncher(const std::string& xexPath)
     uint32_t looked = 0;                    // when the screen was last asked about
     float lastScale = 0.0f;                 // and how big a window it wants
     std::string lastSaid;
-    bool play = false, quit = false;
+    bool play = false, quit = false, browse = false;
 
     // Progress goes into the big box of this same window, 30 times a second at most: the
     // copy reports every 4 MB and a present can wait for a refresh.
@@ -2273,7 +2274,7 @@ bool Host_RunLauncher(const std::string& xexPath)
         fprintf(stderr, "[launcher] %s: %s %s\n", problem.title.c_str(), line.c_str(),
                 line2.c_str());
     };
-    // A file or a folder, dropped.
+    // A file or a folder, dropped or browsed to.
     auto install = [&](const std::filesystem::path& given) {
         drawProgress("", 0.0f);
         std::string detail;
@@ -2316,10 +2317,35 @@ bool Host_RunLauncher(const std::string& xexPath)
             break;
         }
     };
+    auto pickAndInstall = [&] {
+        void* owner = nullptr;
+#if defined(_WIN32)
+        SDL_SysWMinfo wm;
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(win, &wm))
+            owner = wm.info.win.window;
+#endif
+        std::filesystem::path picked;
+        const auto answer = FilePicker::Open(owner, [&] {
+            PaintLauncher(win, ren, picture);
+            SDL_PumpEvents();
+        }, picked);
+        // Whatever was pressed meanwhile was meant for the other window.
+        SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
+        SDL_FlushEvents(SDL_MOUSEMOTION, SDL_MOUSEWHEEL);
+        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
+        keyHeld = padHeld = stickHeld = 0;
+        if (answer == FilePicker::Answer::Picked)
+            install(picked);
+        else if (answer == FilePicker::Answer::NoPicker)
+            failed(UiStr::NoPicker, UiText(UiStr::DropInstead), "");
+    };
     auto act = [&](const SettingsMenu::Outcome& o) {
         if (o.close)
             quit = true;
-        if (o.primary && installed && problem.kind == SettingsMenu::LauncherBox::Install)
+        if (o.primary && !installed)
+            browse = true;
+        else if (o.primary && problem.kind == SettingsMenu::LauncherBox::Install)
             play = true;
         // An error has been read once another button is pressed: back to PLAY, or to how to
         // install when there is no game yet.
@@ -2538,6 +2564,9 @@ bool Host_RunLauncher(const std::string& xexPath)
                 padPlayed = (padHeld & bit) != 0;
                 act(SettingsMenu::Press(bit, machine, cur));
             }
+        if (browse && !quit)
+            pickAndInstall();
+        browse = false;
     }
 
     if (play)

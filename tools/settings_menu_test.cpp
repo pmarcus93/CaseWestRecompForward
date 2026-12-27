@@ -660,6 +660,7 @@ static void Layout(const char* dump)
                                        UiStr::NotInFolder, UiStr::CouldNotCopy, UiStr::InstallFailed })
                     boxes.push_back({ B::Problem, UiText(s), UiText(UiStr::RightPackage),
                                       UiText(UiStr::InstallSize) });
+                boxes.push_back({ B::Problem, UiText(UiStr::NoPicker), UiText(UiStr::DropInstead), "" });
                 for (const UiStr s : { UiStr::Copying, UiStr::Unpacking })
                 {
                     char line[64];
