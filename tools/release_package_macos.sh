@@ -246,6 +246,7 @@ echo "==> THIRD_PARTY.md"
     echo '| o1heap | MIT | compiled in |'
     echo '| SIMDe | MIT | compiled in |'
     echo '| miniz | public domain / unlicense | compiled in |'
+    echo '| Xenia (Ben Vanik) | BSD 3-Clause | the packed-mip layout rule in the renderer follows its `GetPackedMipOffset`; licence in `Contents/Resources/licenses/LICENSE.XENIA` in the app |'
     echo '| XenonLive client library (libxlive) | see the XenonLive repository | compiled in |'
     echo '| curl (libcurl) | curl licence | the copy macOS ships (`/usr/lib/libcurl.4.dylib`) |'
     echo
@@ -272,6 +273,16 @@ echo "==> THIRD_PARTY.md"
     && cp "$(dirname "$FFTAR")/ffmpeg-8.1.2/COPYING.LGPLv2.1" "$RES/licenses/LICENSE.ffmpeg"
 [ -f "$SDL2PFX/share/licenses/SDL2/LICENSE.txt" ] && cp "$SDL2PFX/share/licenses/SDL2/LICENSE.txt" "$RES/licenses/LICENSE.SDL2"
 [ -f "$ROOT/tools/licenses/LICENSE.DXC.txt" ] && cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$RES/licenses/LICENSE.DXC"
+
+cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$RES/licenses/LICENSE.XENIA"
+cp "$ROOT/runtime/thirdparty/miniz/LICENSE" "$RES/licenses/LICENSE.miniz"
+# MoltenVK and the Vulkan loader have the same licence, and its text must go with them.
+MVK_LICENSE=$(dirname "$(readlink -f "$BREW/lib/libMoltenVK.dylib")")/../LICENSE
+[ -f "$MVK_LICENSE" ] || fail "no licence beside MoltenVK ($MVK_LICENSE)"
+cp "$MVK_LICENSE" "$RES/licenses/LICENSE.MoltenVK-and-Vulkan-Loader"
+for f in ffmpeg SDL2 DXC; do
+    [ -f "$RES/licenses/LICENSE.$f" ] || fail "no licence text for $f in the app"
+done
 
 echo "==> ad-hoc signing (after every edit to the binaries)"
 for f in "$LIB"/*.dylib; do codesign --force --sign - --timestamp=none "$f"; done
