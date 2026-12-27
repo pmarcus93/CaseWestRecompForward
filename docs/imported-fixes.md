@@ -2870,3 +2870,78 @@ The packet walk and the GPU do not change, as expected. Nothing was measured wit
 Power Mode.
 
 **Owed:** a full play session with movies without a tripwire, frame rate without the cap, Windows and Linux.
+
+## §AA: The Mac app uses only its own graphics driver (Case Zero #5, #30: `0e3eb6a`, `c718e08`, `1a3920a`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `0e3eb6a` (the app's own driver), `c718e08` (the pick by driver id), `1a3920a` (the message) |
+| **Change** | The app gives the Vulkan loader its own MoltenVK and nothing else. Where several drivers are listed, the renderer takes MoltenVK whatever the order. When graphics fail, the message has advice for a Mac |
+| **Files** | `runtime/main.cpp`, `runtime/gpu/vk_bringup.h` (new), `runtime/gpu/vk_renderer.cpp`, `runtime/host/window.cpp`, `tools/vk_bringup_test.cpp` (new) |
+| **Control** | `VK_DRIVER_FILES` or `VK_ICD_FILENAMES` in the environment wins over the app's own. A build outside an app has no manifest and uses what the loader finds, which is Homebrew's |
+
+**None of this was here before.** Finder starts an app without `XDG_DATA_DIRS`, and the loader then also reads
+Homebrew's folders. With Mesa installed, KosmicKrisp is listed first. It does not have
+`VK_KHR_portability_subset`, which the renderer enables on every Mac.
+
+**What differs from Case Zero:** the pick is one function, used by the renderer and by `--diag`. `--diag` also sets
+the app's own driver first, so it reports what a run would use.
+
+**Found here: no start without the validation layer.** With `CW_VK_SYNC_VALIDATION=1` and no layer installed, the
+first request failed with `VK_ERROR_LAYER_NOT_PRESENT`. The second left the layer out but still asked for
+`VK_EXT_validation_features`, which only the layer provides, so it failed with `VK_ERROR_EXTENSION_NOT_PRESENT` and
+the game stopped at an error box. The old code dropped `VK_EXT_debug_utils` only when it was last in the list, and with
+synchronization checks it was not. Each try now builds its list from the start, and the log says what is on. With
+`CW_VK_VALIDATION=1` alone the old retry was accepted by the loader. That run could still end in the same error code
+from `vkCreateDevice`, when KosmicKrisp was the first device. Case Zero has the same code.
+
+Homebrew's layer needs two variables on a Mac: `VK_LAYER_PATH=/opt/homebrew/share/vulkan/explicit_layer.d` and
+`DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`. Without the second its manifest is found and its library is not, which
+the loader reports as a missing layer.
+
+**Checked** on an M4 Pro with Homebrew's MoltenVK 1.4.2 and Mesa 26.3.2, with `--diag` and `XDG_DATA_DIRS` unset:
+
+| | devices listed | libraries loaded from Homebrew |
+|---|---|---|
+| the app | 1, its own MoltenVK | 0 |
+| control: the app without its manifest | 3, MoltenVK last and picked | 15, among them Homebrew's MoltenVK and Mesa |
+| a developer build | 3, MoltenVK last and picked | not counted |
+
+`vk_bringup_test` passes. It shows that the real loader refuses the old request (-7) and accepts the new one.
+
+**Owed:** a start of the app from Finder, one run with `CW_VK_SYNC_VALIDATION=1` and no layer, and the message on
+screen. Windows and Linux are not built.
+
+## §BB: The Mac release build, and one version number (Case Zero `42f46e6`, `af915de`, `e96b512`, `d3bbd98`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `42f46e6` (the version and the bug report's text), `af915de` (names and the release check), `e96b512` (macOS 15), `d3bbd98` (Xenia's licence), in their state at `90dcf92` |
+| **Change** | `VERSION` holds the release number, `1.5.0-alpha.1`, and the launcher, the log, `--diag`, the bug report and the Mac packager read it. One script builds everything in the app for macOS 15 and packages it as `CaseWestRecompForward-macos-arm64.zip` |
+| **Files** | `VERSION`, `runtime/project_version.cmake`, `runtime/host/project_version.*`, `tools/project_version.sh` and its test, `tools/release_build_macos.sh`, `tools/release_package_macos.sh`, `tools/release_check.sh`, `tools/release/README.md`, `tools/licenses/` |
+| **Control** | `CW_MACOS_MIN` sets the oldest macOS. `-DCW_GAME_VERSION` still sets the build string |
+
+**What differs from Case Zero:**
+
+- A version may end in `-alpha.N`, `-beta.N` or `-rc.N`. Apple's two version keys get 1.5.0. There is no Windows version
+  resource here or in Case Zero, so nothing else needs numbers only.
+- The launcher leaves out the word FORWARD when the number needs the room. `settings_menu_test` found that the two did
+  not fit.
+- The Vulkan sources are tarballs with a checksum, not clones of a tag.
+- The app also carries the licences of MoltenVK, the Vulkan loader and miniz, and the packager stops when one is missing.
+- Left out: RecompLauncher, the changelog in the package, publishing, and everything for iPad and MetalFX.
+
+**Already here:** `tools/build_sdl2.sh` is the same as Case Zero's. It is for Linux. The Mac script builds SDL2 itself.
+
+**Not changed:** the executable `cw_runtime`, the save and settings folders, and the names of the Windows and Linux
+packages.
+
+**Checked:** `project_version_test.sh` gives the build's reader and the scripts' reader the same 15 good and bad versions.
+SDL2, ffmpeg and the runtime were built for macOS 15.0; the prebuilt DXC says 15.0 and MoltenVK 12.0. The packager
+refused Homebrew's Vulkan loader, which is built for 27.0. A trial package with that loader has no library path outside
+the app and the system, a valid ad-hoc signature, passes `--smoke`, and is 26 MB. It holds no game files. As before, it
+has the translated program, `prewarm.keys` and `vs_recipes.bin`.
+
+**Owed:** the Vulkan loader step has not been run, so there is no package for macOS 15 yet. A start on a Mac with
+macOS 15, a first install from the package, `CHANGELOG.md` and the release notes that `release_check.sh` asks for, and
+the Forward names in the Windows and Linux packages. The binaries still contain the build folder's path.
