@@ -9,6 +9,7 @@
 #include "pump_stats.h"
 #include "present_pacing.h"
 #include "vd.h"
+#include "vk_bringup.h"
 #include "../host/pacing_graph.h"
 #include "../host/perf_stats.h"
 #include "shader_translator.h"
@@ -8889,20 +8890,10 @@ bool CreateDevice()
         NoteBringupFailure("the Vulkan loader lists no GPU (no Vulkan driver installed?)");
         return false;
     }
-    // Prefer a discrete GPU, else take the first. Named in the log either way: a
+    // gpu/vk_bringup.h has the rule. Named in the log either way: a
     // renderer running on llvmpipe at two frames a minute is a configuration fact, not
     // a performance mystery.
-    R->physical = devices[0];
-    for (VkPhysicalDevice d : devices)
-    {
-        VkPhysicalDeviceProperties p{};
-        vkGetPhysicalDeviceProperties(d, &p);
-        if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-        {
-            R->physical = d;
-            break;
-        }
-    }
+    R->physical = PickPhysicalDevice(devices);
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(R->physical, &props);
     fprintf(stderr, "[vk] device: %s (Vulkan %u.%u.%u)\n", props.deviceName,
@@ -33806,18 +33797,8 @@ bool VkRenderer_Diag()
         vkDestroyInstance(inst, nullptr);
         return false;
     }
-    // The same pick as CreateDevice: the first discrete GPU, else the first device.
-    VkPhysicalDevice pick = devices[0];
-    for (VkPhysicalDevice d : devices)
-    {
-        VkPhysicalDeviceProperties p{};
-        vkGetPhysicalDeviceProperties(d, &p);
-        if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-        {
-            pick = d;
-            break;
-        }
-    }
+    // The same pick as CreateDevice.
+    const VkPhysicalDevice pick = PickPhysicalDevice(devices);
     bool ok = true;
     for (uint32_t i = 0; i < count; i++)
     {
