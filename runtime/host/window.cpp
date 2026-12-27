@@ -234,6 +234,9 @@ CzPadLayout Host_PadLayout()
 #include "refresh_caps.h"
 #include "../gpu/vd.h"
 #include <SDL_syswm.h>
+// On Linux that brings in X11, whose macro None breaks every enumerator of that name, such as
+// PackageInstall::Problem::None.
+#undef None
 #include <filesystem>
 #include <fstream>
 
