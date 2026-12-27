@@ -1783,7 +1783,7 @@ inline uint32_t ConsumeFillerRun(Census& cs, const Source& fetch, uint32_t pos,
     return n;
 }
 
-// CW_PM4_TILE_ONCE=1 — draw the predicated-tiled scene ONCE, at full width.
+// Draw the predicated-tiled scene ONCE, at full width. CW_PM4_TILE_ONCE=0 is the control.
 //
 // The console's EDRAM cannot hold a 1280x720 colour+depth target at 2x, so the title
 // records the scene into indirect buffers and the ring runs the same list twice: under
@@ -1791,8 +1791,8 @@ inline uint32_t ConsumeFillerRun(Census& cs, const Source& fetch, uint32_t pos,
 // both halves at their true screen position, so the second run repeats the walk, the
 // recording and the vertex work to rasterize what one wider scissor would have covered.
 //
-// OFF BY DEFAULT HERE. Imported from Case Zero (bc9a957, 43a46bb, a408dfc), whose 14 dumped
-// frames showed what follows. Case West's tiling driver is the same code instruction for
+// Imported from Case Zero (bc9a957, 43a46bb, a408dfc), whose 14 dumped frames showed what
+// follows. Case West's tiling driver is the same code instruction for
 // instruction (docs/tile-once.md has the addresses), and 115 tiled scenes dumped from it at the
 // crowd, the title, Case 2-1 and the intro movie show the same:
 //   * the ring is SELECT(S0), list, SELECT(S1), the SAME list, SELECT(all), nothing else;
@@ -1927,15 +1927,17 @@ bool g_tileOnceOn = false;
 uint32_t ReadTileOncePeriod()
 {
     const char* e = getenv("CW_PM4_TILE_ONCE");
-    const uint32_t n = e ? uint32_t(strtoul(e, nullptr, 10)) : 0;
+    // ON BY DEFAULT since 2026-12-26, as in Case Zero (359a346). =0 is the first bisection
+    // for a picture wrong on the right half of the screen.
+    const uint32_t n = e && *e ? uint32_t(strtoul(e, nullptr, 10)) : 1;
     if (n == 1)
-        fprintf(stderr, "[pm4] CW_PM4_TILE_ONCE=1 — the tiled scene is drawn once, at full "
-                        "width; the second tile replay is skipped\n");
+        fprintf(stderr, "[pm4] CW_PM4_TILE_ONCE=1 (the default) — the tiled scene is drawn once, "
+                        "at full width; the second tile replay is skipped\n");
     else if (n)
         fprintf(stderr, "[pm4] CW_PM4_TILE_ONCE=%u — ALTERNATING: %u swaps drawn once, then "
                         "%u drawn per tile\n", n, n, n);
     else
-        fprintf(stderr, "[pm4] CW_PM4_TILE_ONCE=0 (the default) — the tiled scene is drawn once "
+        fprintf(stderr, "[pm4] CW_PM4_TILE_ONCE=0 (the control) — the tiled scene is drawn once "
                         "per tile\n");
     return n;
 }

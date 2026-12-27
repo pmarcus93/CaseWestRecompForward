@@ -10,9 +10,10 @@ the same name (docs/imported-fixes.md section 18), whose recorded route does not
   run         Plain runs of one configuration. Two sets go through `compare`. Alternate the
               arms and use 3 runs a side.
   tile-once   One run that ALTERNATES two drawing methods every N frames
-              (CW_PM4_TILE_ONCE=N): the tiled scene once per tile, as by default, and once
-              at full width. It refuses to score a binary without that switch. The camera
-              sweep takes 6 s a side, so under a frame cap use --block 48 and a longer --soak.
+              (CW_PM4_TILE_ONCE=N): the tiled scene once per tile, the old way, and once
+              at full width, the default. It refuses to score a binary without that
+              switch. The camera sweep takes 6 s a side, so under a frame cap use --block 48
+              and a longer --soak.
 
 ONLY CROWD FRAMES ARE SCORED, and that is the main difference from Case Zero. The camera
 sweeps all the time and the level's AI wanders, so the draw count swings between about 1,000
@@ -89,10 +90,9 @@ SETTLE_S = 10    # seconds of the sweep skipped before scoring: the crowd is sti
 # uncapped and 17-22% at 30 fps; a title-screen run has none.
 MIN_DRAWS = 2500
 MIN_SHARE = 0.10
-# What part of MIN_DRAWS the same crowd issues when the scene is drawn once. Not measured here
-# (Case Zero's was 57%), so a `run` with it on is refused instead of scored on the wrong frames.
-# Set it from the draws line of a `tile-once` run.
-ONCE_SHARE = None
+# What part of MIN_DRAWS the same crowd issues when the scene is drawn once, the default. Three
+# uncapped runs measured 0.573, 0.568 and 0.571 (docs/tile-once.md).
+ONCE_SHARE = 0.57
 PINNED_SHARE = 0.1   # of the soak's seconds; free runs measured 0
 HITCH_MS = 100   # a frame this long moves a block's mean by itself, so it is reported
 
@@ -478,7 +478,7 @@ def analyze_run(run_dir):
         # The log says which way this binary drew, whatever its default is.
         once = "drawn once, at full width" in log_text
         mixed = "ALTERNATING" in log_text
-        need_draws = MIN_DRAWS * ONCE_SHARE if once and ONCE_SHARE else MIN_DRAWS
+        need_draws = MIN_DRAWS * ONCE_SHARE if once else MIN_DRAWS
         crowd = [x for x in soak if x["draws"] >= need_draws]
         share = len(crowd) / len(soak)
         s["result"] = r = score(crowd) if crowd else {}
@@ -486,10 +486,10 @@ def analyze_run(run_dir):
         lines.append(f"   soak: {len(soak)} frames, median "
                      f"{statistics.median(x['draws'] for x in soak):.0f} draws, "
                      f"{share:.0%} of them crowd ({need_draws:.0f}+ draws)")
-        if mixed or (once and not ONCE_SHARE):
-            warnings.append("INVALID: the tiled scene was drawn once in this run, and what a "
-                            "crowd frame draws then is not measured yet. Use the tile-once "
-                            "mode, which compares each block with its neighbours")
+        if mixed:
+            warnings.append("INVALID: this run alternates two drawing methods, so one score "
+                            "would mix them. Use the tile-once mode, which compares each "
+                            "block with its neighbours")
             r["invalid"] = True
         elif share < MIN_SHARE:
             warnings.append(f"INVALID: crowd frames are {share:.0%} of the soak "

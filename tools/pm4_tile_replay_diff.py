@@ -19,7 +19,7 @@ For every dumped frame it prints:
 --check gives a verdict instead of a listing: every rule CW_PM4_TILE_ONCE relies on
 (runtime/gpu/pm4.cpp, TileOnce*), applied to the frame as it was drawn PER TILE. It is
 written from the rules and not from that code, so the two can disagree. Dump with
-CW_PM4_TILE_ONCE off: a scene drawn once has no second run to compare.
+CW_PM4_TILE_ONCE=0: a scene drawn once has no second run to compare.
 Exit code: 0 = every tiled scene passes, 1 = one failed, 2 = no tiled scene in the dump (a
 movie or menu frame that is not tiled is untouched by the change, but proves nothing).
 
