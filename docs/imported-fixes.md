@@ -2857,7 +2857,7 @@ taking one out.
 no switch left out. `--smoke` and the unit tests pass. Four runs through the tutorial's zombie fight: 0 faults, 0
 missing shaders, no tripwire, and the same picture as before.
 
-**Measured** (M4 Pro on battery, 30 fps cap, two runs a build in the order new, old, old, new). CPU time a frame:
+**Measured** (M4 Pro on battery in Low Power Mode, 30 fps cap, two runs a build in the order new, old, old, new). CPU time a frame:
 
 | Scene | Thread | Before | After |
 |---|---|---|---|
@@ -2866,6 +2866,7 @@ missing shaders, no tripwire, and the same picture as before.
 | Before the fight, about 475 draws | game logic | 1.68 and 1.68 ms | 1.38 and 1.41 ms (-17%) |
 | | game drawing | 2.53 and 2.52 ms | 2.35 and 2.36 ms (-7%) |
 
-The packet walk and the GPU do not change, as expected. Nothing was measured without the cap.
+The packet walk and the GPU do not change, as expected. Nothing was measured without the cap or outside Low
+Power Mode.
 
 **Owed:** a full play session with movies without a tripwire, frame rate without the cap, Windows and Linux.
