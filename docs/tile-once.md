@@ -1,8 +1,9 @@
 # Drawing the tiled scene once (`CW_PM4_TILE_ONCE`)
 
-**State (2026-12-26): imported from Case Zero, OFF by default. It passes its checks at the
-crowd, the menus, Case 2-1 and the New Game intro movie.** At the crowd it takes about 20% off the GPU
-time and 4% off the uncapped frame time on an M4 Pro.
+**State (2026-12-26): imported from Case Zero, ON by default.** It passes its checks at AutoChuck, the
+menus, Case 2-1, the New Game intro movie and the tutorial's zombie fight. In heavy views it takes about
+20% off the GPU time and 4% off the uncapped frame time on an M4 Pro. `CW_PM4_TILE_ONCE=0` is the old
+way, and the first thing to try when the right half of the picture is wrong.
 
 ## The idiom
 
@@ -31,8 +32,8 @@ prints `UNEXPECTED` and turns the change off for the rest of the run, after one 
 
 | variable | effect | log line |
 |---|---|---|
-| `CW_PM4_TILE_ONCE` unset or `0` | once per tile, the default | `CW_PM4_TILE_ONCE=0 (the default)` |
-| `=1` | once, at full width | `CW_PM4_TILE_ONCE=1`, then `tile-once: first scene drawn once at frame N` |
+| `CW_PM4_TILE_ONCE=0` | once per tile, the control | `CW_PM4_TILE_ONCE=0 (the control)` |
+| unset or `=1` | once, at full width, the default | `CW_PM4_TILE_ONCE=1 (the default)`, then `tile-once: first scene drawn once at frame N` |
 | `=N`, 2 or more | N swaps once, N swaps per tile | `ALTERNATING` |
 | `CW_PM4_TILE_ONCE_POISON=1` | right tile cleared to the opposite depth and magenta | `the picture is WRONG on purpose` |
 | `=2` | tile rects at the left origin only | the same |
@@ -72,7 +73,6 @@ three.
 
 ## What differs from Case Zero
 
-* **Off by default.** Case Zero's default is on.
 * **Bands are refused.** They start with the same two selects. Case Zero's rules accept them, skip
   the middle band and report 0 unexpected. Here a scene is drawn once only after a per-tile scene
   showed the 0..640 scissor, and each scene must show it again. A third tile is a mismatch.
@@ -118,14 +118,26 @@ one arm are identical. Between the arms 2 of 921,600 pixels differ, by at most 3
 left half. The depth buffer is identical. With poison 1 the right half is magenta and nearly every
 pixel differs, so the comparison can fail.
 
-**Not shown.** No tile rect appeared on any of these routes (`0 tile rects drawn at both origins`), so
-poison 2 broke nothing. One of the speed runs below did meet 106 of them, with 0 unexpected, but nobody
-has compared a picture that holds one. The paused view had no zombie in it.
+**With zombies in view.** No capture of AutoChuck shows one, although its views reach 4,500 draws. What
+those draws are has not been looked at. The tutorial (DebugJump, DOWN x3, without "ignore humans", cutscene
+skipped) ends in a fight where the player is surrounded. Paused there three times with `=60`, comparing the
+resolved scene image behind the pause menu, because the menu itself is animated:
+
+* the depth buffer and the shadow atlas are identical at all three pauses;
+* the brightness drifts by 1 level between any two captures, of the same way too;
+* past that drift 2, 11 and 2 of 921,600 pixels differ between the two ways, by at most 12 of 255, and 0
+  between captures of the same way.
+
+Every scene drawn once at those pauses held one tile rect. Poison 2, which draws those rects at the left
+origin only, changes 194,221 pixels by more than 8 at one of its three pauses, and by up to 163. So the
+rule is needed here, and the comparison can see it fail.
+
+The camera eases for a few seconds after a pause. Wait 4.5 s before the first capture.
 
 ## Speed (2026-12-26, M4 Pro, MoltenVK 1.4.2, uncapped, no window, MSAA off, AC power)
 
-Three AutoChuck runs that alternate the two ways, one with 120-frame blocks and two with 56. Crowd
-views only (2500 draws or more per tile), in ms per frame:
+Three AutoChuck runs that alternate the two ways, one with 120-frame blocks and two with 56. Heavy
+views only (2500 draws or more per tile; no zombies were seen in them), in ms per frame:
 
 | run | switches | draws | GPU | packet walk | frame, mean | frame, 95% range of the change |
 |---|---|---|---|---|---|---|
@@ -134,11 +146,11 @@ views only (2500 draws or more per tile), in ms per frame:
 | 3 | 73 | 3332 -> 1901 | 3.72 -> 3.04 | 1.30 -> 0.85 | 4.95 -> 4.78 | -0.28 to -0.07 |
 
 The frame gains less than the GPU does, because the GPU is not what limits it here: the wait for the
-GPU is 0.0 ms at the crowd.
+GPU is 0.0 ms in these views.
 
 **These are not the bench's own scores.** `crowd_bench.py` refused runs 1 and 2, and scored run 3 as GPU
 -0.57, walk -0.30, frame mean +0.01 and frame median +0.12. Two things make its method too coarse at
-this speed. At 200 to 300 fps the crowd stays in view for about as long as one block, so neighbouring
+this speed. At 200 to 300 fps a heavy view lasts about as long as one block, so neighbouring
 blocks show different views. And frame times land on whole milliseconds (93% within 0.1 ms in run 1),
 so a median hides a small change. The table compares the frames just before and just after each switch
 instead (6 dropped a side, then 18 or 14 used). That method was chosen after run 1. Its control, the same
@@ -147,7 +159,7 @@ frame, each with a 95% range that includes 0.
 
 ## Owed
 
-30 fps cap, one run at a time. `CW_PM4_TILE_ONCE` must be off while dumping.
+30 fps cap, one run at a time. Set `CW_PM4_TILE_ONCE=0` while dumping.
 
-1. **Tile rects:** a picture that has them, then poison 2.
+1. **Speed with zombies in view.** The numbers above have none.
 2. **The bench:** score a `tile-once` run at its switches, so that a fast machine is not refused.

@@ -2377,18 +2377,18 @@ before. The last size was right both times, and the game stayed at 30 fps with n
 
 **Owed:** dragging the window's edge.
 
-## §37: The tiled scene can be drawn once, off by default (Case Zero's `tile-once`), 2026-12-26
+## §37: The tiled scene is drawn once (Case Zero's `tile-once`), 2026-12-26
 
 | | |
 |---|---|
-| **From** | `a4ef12a` (stream dump and replay diff), `bc9a957`, `43a46bb`, `a408dfc` (the change), `359a346` (log wording and the bench's reading of the log; not its new default) |
+| **From** | `a4ef12a` (stream dump and replay diff), `bc9a957`, `43a46bb`, `a408dfc` (the change), `359a346` (on by default) |
 | **Change** | The first of the two tile runs is drawn at full width and the second is skipped |
 | **Why** | The second run repeats the whole scene's draws. Case Zero measured 43% fewer draws at its crowd, and it is the same here |
 | **Files** | `runtime/gpu/pm4.cpp`, `pm4.h`, `pump_split.cpp`, `pump_split.h`, `vk_renderer.cpp`, `vk_renderer.h`, `runtime/main.cpp`, `tools/pm4_tile_replay_diff.py`, `tools/crowd_bench.py` |
-| **Control** | `CW_PM4_TILE_ONCE=1` turns it on, `0` or unset is the old way, `N` alternates. The log names the side |
+| **Control** | On by default. `CW_PM4_TILE_ONCE=0` is the old way, `N` alternates. The log names the side |
 | **Record** | `docs/tile-once.md` |
 
-**What differs from Case Zero:** it is off by default. A scene in three bands is refused, because this
+**What differs from Case Zero:** a scene in three bands is refused, because this
 title has that layout and Case Zero's rules would lose the middle band without a word. Poison 1 clears
 to the opposite depth, because this title clears to 0.0. The replay diff has a `--check` verdict. The
 dump waits for 2500 draws, not 7000.
@@ -2404,11 +2404,16 @@ Game intro pass `--check`. With it on, all four report 0 unexpected. On a paused
 2 of 921,600 pixels differ between the two ways, by at most 3 of 255, and poison 1 makes the right half
 magenta. `docs/tile-once.md` has the details.
 
-**Speed, 2026-12-26:** three uncapped crowd runs on an M4 Pro. GPU about 3.7 -> 3.0 ms, packet walk 1.3 ->
+**Speed, 2026-12-26:** three uncapped AutoChuck runs on an M4 Pro, heavy views without zombies. GPU about 3.7 -> 3.0 ms, packet walk 1.3 ->
 0.8 ms, frame 0.17 to 0.26 ms shorter (about 4%). The bench refused two of the runs, so the numbers come
 from the frames around each switch. `docs/tile-once.md` says how, and where the bench disagrees.
 
-**Owed:** a picture with tile rects in it. The default stays 0.
+**With zombies in view:** the tutorial's fight, paused three times. Depth is identical, and 2 to 11 of
+921,600 pixels differ past a brightness drift that both ways have. Every scene there held a tile rect, and
+drawing those at the left origin only (poison 2) visibly broke 194,221 pixels. After that the default
+went from 0 to 1.
+
+**Owed:** speed with zombies in view, Windows and Linux.
 
 ## §38: Late frames go out at once, and small CPUs are left unpinned (Case Zero #27, #28, #18), 2026-12-26
 
