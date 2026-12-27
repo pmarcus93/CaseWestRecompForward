@@ -395,6 +395,7 @@ add_executable(cw_runtime
     "${XENOS_ROOT}/XenosRecomp/shader_recompiler.cpp"   # XenosRecomp's own translator
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
     gpu/d3d_draw_stub.cpp
@@ -758,6 +759,14 @@ add_executable(settings_menu_test EXCLUDE_FROM_ALL
     host/settings_menu.cpp host/settings_menu_draw.cpp host/settings.cpp
     host/refresh_caps.cpp host/ui_strings.cpp host/ui_font.cpp)
 target_include_directories(settings_menu_test PRIVATE host)
+
+# THE INSTALL'S CHECK (tools/package_install_test.cpp): which file is the game, what an
+# interrupted copy leaves, and a whole and a cut package through the real unpack. Makes its
+# own packages, so it needs no game data. Exit 1 = a prediction failed.
+add_executable(package_install_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_install_test.cpp
+    host/package_install.cpp host/stfs_extract.cpp host/host_paths.cpp)
+target_include_directories(package_install_test PRIVATE host)
 
 # miniz (thirdparty/miniz, public domain): only the deflate + PNG-writing half is wanted.
 # The zlib-compatible names are switched off so they cannot collide with the zlib the

@@ -223,6 +223,7 @@ CzPadLayout Host_PadLayout()
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "first_run.h"
+#include "package_install.h"
 #include "stfs_extract.h"
 #include "display_refresh.h"
 #include "refresh_caps.h"
@@ -2185,8 +2186,8 @@ bool Host_RunLauncher(const std::string& xexPath)
     // nobody here can prove works. CW_LAUNCHER_PAD_TEST is a comma list of inputs — DOWN UP
     // LEFT RIGHT A B X Y LB RB START, LSDOWN/LSUP/LSLEFT/LSRIGHT for the left stick, and
     // MOVE:x:y / CLICK:x:y / WHEEL:n for the mouse, in the 720x496 layout's pixels, and
-    // DROP:path for a dropped file — pushed as real SDL events, one per loop turn, with the
-    // selected row and its value printed after each. It exercises the SAME event cases a
+    // DROP:path for a dropped file or folder — pushed as real SDL events, one per loop turn,
+    // with the selected row and its value printed after each. It exercises the SAME event cases a
     // physical device delivers, so a mapping that is wrong here is wrong on a Deck. It never
     // fires unless the variable is set, and it ends with the launcher still waiting for a
     // human.
@@ -2242,8 +2243,8 @@ bool Host_RunLauncher(const std::string& xexPath)
     std::string lastSaid;
     bool play = false, quit = false;
 
-    // Progress goes into the big box of this same window, 30 times a second at most: a
-    // present can wait for a refresh.
+    // Progress goes into the big box of this same window, 30 times a second at most: the
+    // copy reports every 4 MB and a present can wait for a refresh.
     uint32_t drawn = 0;
     auto drawProgress = [&](const std::string& line, float f) {
         SDL_PumpEvents();
@@ -2272,37 +2273,48 @@ bool Host_RunLauncher(const std::string& xexPath)
         fprintf(stderr, "[launcher] %s: %s %s\n", problem.title.c_str(), line.c_str(),
                 line2.c_str());
     };
-    // A dropped package file. It is copied into assets/package first (the layout's
-    // contract: your package, kept, so the game can always be re-extracted).
+    // A file or a folder, dropped.
     auto install = [&](const std::filesystem::path& given) {
-        // Identity first, size second — the same two questions first_run asks.
-        char magic[5] = {};
-        std::ifstream(given, std::ios::binary).read(magic, 4);
-        const std::string m = magic;
-        if (m != "LIVE" && m != "CON " && m != "PIRS")
-            return failed(UiStr::NotAPackage, UiText(UiStr::InstallHow), "");
-        drawProgress(UiText(UiStr::CopyingPackage), 0.0f);
-        std::error_code ec;
-        const auto dir = HostPaths::Package() / "dropped";
-        std::filesystem::create_directories(dir, ec);
-        const auto kept = dir / given.filename();
-        std::filesystem::copy_file(given, kept,
-                                   std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec)
-            return failed(UiStr::CouldNotCopy, ec.message(), UiText(UiStr::InstallSize));
-        std::string err;
-        const bool ok = StfsExtract::Extract(kept, HostPaths::Game(), err,
-            [&](uint64_t done, uint64_t total) {
+        drawProgress("", 0.0f);
+        std::string detail;
+        const auto result = PackageInstall::Install(given, HostPaths::Package(),
+            HostPaths::Game(), detail, [&](bool copying, uint64_t done, uint64_t total) {
                 char l[64];
-                snprintf(l, sizeof l, UiText(UiStr::Unpacking), unsigned(done >> 20),
-                         unsigned(total >> 20));
+                snprintf(l, sizeof l, UiText(copying ? UiStr::Copying : UiStr::Unpacking),
+                         unsigned(done >> 20), unsigned(total >> 20));
                 drawProgress(l, total ? float(double(done) / double(total)) : 1.f);
             });
         installed = gameReady();
-        if (!ok)
-            return failed(UiStr::InstallFailed, err, "");
-        problem.kind = SettingsMenu::LauncherBox::Install;
-        fprintf(stderr, "[launcher] installed\n");
+        switch (result)
+        {
+        case PackageInstall::Problem::None:
+            problem.kind = SettingsMenu::LauncherBox::Install;
+            fprintf(stderr, "[launcher] installed\n");
+            // The rest of a drop of several files at once: the game was in there, so the
+            // others are not worth an error over it.
+            for (SDL_Event e; SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_DROPFILE,
+                                             SDL_DROPFILE) > 0;)
+                SDL_free(e.drop.file);
+            break;
+        case PackageInstall::Problem::Unreadable:
+            failed(UiStr::CouldNotRead, detail, "");
+            break;
+        case PackageInstall::Problem::NotAPackage:
+            failed(UiStr::NotAPackage, UiText(UiStr::RightPackage), "");
+            break;
+        case PackageInstall::Problem::OtherGame:
+            failed(UiStr::OtherGame, UiText(UiStr::RightPackage), "");
+            break;
+        case PackageInstall::Problem::NotInFolder:
+            failed(UiStr::NotInFolder, UiText(UiStr::RightPackage), "");
+            break;
+        case PackageInstall::Problem::CouldNotCopy:
+            failed(UiStr::CouldNotCopy, detail, UiText(UiStr::InstallSize));
+            break;
+        case PackageInstall::Problem::InstallFailed:
+            failed(UiStr::InstallFailed, detail, "");
+            break;
+        }
     };
     auto act = [&](const SettingsMenu::Outcome& o) {
         if (o.close)
@@ -2407,6 +2419,9 @@ bool Host_RunLauncher(const std::string& xexPath)
             case SDL_DROPFILE:
             {
                 const std::filesystem::path dropped = FromUtf8(e.drop.file);
+                // Logged on arrival: a drop that the system never delivered is otherwise the
+                // same silence as one that was ignored.
+                fprintf(stderr, "[launcher] dropped: %s\n", e.drop.file);
                 SDL_free(e.drop.file);
                 install(dropped);
                 break;
