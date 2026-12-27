@@ -84,6 +84,7 @@ Nothing can be judged without a working v1.1.2 build on this Mac first.
 | **1.2 Functions that stop one step short; smearing** | #14, `d684ced`, `d3b44cb`, `7e046e1` (#3) | Bring in `patches/` (18 + 23) and its README. Import the size fix in `coverage_to_function_overrides.py`, then **regenerate** the overrides; widen memset over its tail | 0 `ERROR:` lines (97 now). `find_dropped_branches.py` and `find_unlowered_switches.py` clean. Close-camera smear compared against the control |
 | **1.3 Wrong texture on held items** | #12 | Falls on the 3 texture-path conflicts | Play with several held items. Case Zero never confirmed this in play either |
 | **1.4 Stretched zombie polygons** | #36 | Fixes caches that arrive with 2.2 and 2.3, so land it **with** them, not before | Crowd run with `CW_VK_VERIFY_STALE` |
+| **1.5 Mixed textures on held items** | #63 | A reused image is rebuilt when its number of mip levels changes. A different cause, which 1.3 does not cover. Needs 2.8 first | Forced reuse in a short run, on against off |
 
 ## Epic 2. Renderer and pump performance
 
@@ -98,6 +99,9 @@ In this order. Files merge cleanly unless noted.
 | **2.5 Pump wake, late frames, thread placement** | #27, #28, #18 | Hook `0x825B6418`. This game never names its threads, so keep the binding by identity in `guest_thread.cpp` |
 | **2.6 Many-core round** | #33 | Shared cache lines, screen extents, critical section clock. Mostly a Windows gain |
 | **2.7 Content hashes on arm64** | `68a400a` (#47) | AES instructions for the texture and buffer checks. Case Zero measured less CPU time on an iPad and no higher frame rate. Control: `CW_VK_NO_GUARD_AES=1` |
+| **2.8 Limit on texture memory** | #58, with the `[mem]` line of #56 | Textures are never freed here, and a recycled slot does not give its memory back. No guest addresses |
+| **2.9 Fewer barriers for texture uploads** | #59 | One pair for a batch instead of one pair for each texture. Run it under the validation layer |
+| **2.10 Shorter waits for the audio thread** | part of #57 | Five guest addresses to derive here. The renderer wait in the same pull request needs its own study: two hooks have no match yet, and it must be combined by hand with §40 |
 
 *Done when* the crowd is faster than the 0.4 baseline on the same machine and the picture matches.
 
@@ -176,6 +180,10 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   icons have the same names, sizes and formats: check first, else rerun `gen_pad_icons.py`.
   `native_kbm.cpp` has 8 conflicts because its address tables are Case West's. Keep ours, take the
   logic. Include the photo camera's prompts, which Case Zero does not have.
+- **7.3 PlayStation vibration over Bluetooth** (#69). Case West opens every connected pad, so check what
+  the setting does to each of them.
+- **7.4 DualSense audio on Windows** (#53). `audio_out.cpp` has the same code as Case Zero before that fix.
+  Needs a Windows build.
 
 ## Epic 8. Performance panel and diagnostics
 
@@ -191,7 +199,8 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   Packages are `CaseWestRecompForward-*`; the executable stays `cw_runtime`, and saves and settings
   stay where they are. Bug reports go to this fork: **Issues are off on it now and must be enabled.**
 - **9.2 Release tools:** `release_build_macos.sh` (macOS 15 target), `release_check.sh`,
-  `release_publish.sh`, the Windows import and licence checks, `docs/releasing.md`.
+  `release_publish.sh`, the Windows import and licence checks, `docs/releasing.md`. From the newer
+  releases: Linux and Steam Deck builds on a Mac (#51), `12b45fb`, `9230178` and `d144a28`.
 - **9.3 Project guide:** shorten `CLAUDE.md`, archive superseded kickoffs, add `measurement.md` and
   `instruments.md` for this port.
 - **9.4 Release v1.2.0**, after a play session on each platform that is offered.
@@ -219,7 +228,11 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 
 ## Order
 
-`0 → 1.1, 1.2 → 2.1, 2.2 → 1.3 → 4.1 → 2.3 with 1.4 → 4.2, 4.3 → 2.4, 2.5, 2.6, 2.7 → 3 → 5 → 6 → 7 → 8 → 9`
+`0 → 1.1, 1.2 → 2.1, 2.2 → 1.3 → 4.1 → 2.3 with 1.4 → 4.2, 4.3 → 2.4, 2.5, 2.6, 2.7 → 2.8 → 1.5 → 3 → 5 → 6 → 7 → 8 → 9`
+
+2.8, 1.5, 2.9, 2.10, 7.3, 7.4 and #51 were added on 2026-12-27. They come from Case Zero v1.4.0 to v1.5.0
+and the work after it, which is newer than the `5afe659` this plan started from. Still to study: the
+smaller mod heap of #61 and the RecompLauncher support of #66.
 
 Epic 3 comes after the renderer here, unlike in Case Zero, so that a wrong register shows up against
 a renderer that is already trusted. Parts of 5.1 arrive with 2.1, because #2 mixes them.
