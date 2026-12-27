@@ -10,6 +10,7 @@
 // reference's exact expressions rather than "simplifying" them.
 #include "stfs_extract.h"
 
+#include <cerrno>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
@@ -116,7 +117,8 @@ public:
         {
             char buf[128];
             snprintf(buf, sizeof buf,
-                     "read of %zu bytes at 0x%" PRIX64 " is past the package end (0x%" PRIX64 ")",
+                     "the package is cut short (read of %zu bytes at 0x%" PRIX64
+                     ", the file ends at 0x%" PRIX64 ")",
                      n, off, size_);
             err = buf;
             return false;
@@ -301,13 +303,13 @@ bool Extract(const fs::path& package, const fs::path& outDir, std::string& err,
             buf.resize(at + n);
             if (!r.ReadAt(BlockIndexToOffset(baseOffset, block), buf.data() + at, n, err))
             {
-                err = fe.path + ": " + err;
+                err += ", in " + fe.path;   // the reason first: the launcher shows 54 letters
                 return false;
             }
             remaining -= n;
             if (!nextBlock(block, &block, err))
             {
-                err = fe.path + ": " + err;
+                err += ", in " + fe.path;   // the reason first: the launcher shows 54 letters
                 return false;
             }
         }
@@ -320,10 +322,15 @@ bool Extract(const fs::path& package, const fs::path& outDir, std::string& err,
         const fs::path dest = outDir / fe.path;
         std::error_code ec;
         fs::create_directories(dest.parent_path(), ec);
+        errno = 0;
         std::ofstream out(dest, std::ios::binary | std::ios::trunc);
-        if (!out || !out.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size())))
+        out.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size()));
+        // close() writes what is still buffered, so a disk that fills up there is seen too.
+        out.close();
+        if (!out)
         {
-            err = "cannot write " + dest.string();
+            err = (errno ? std::generic_category().message(errno) : std::string("write error")) +
+                  ": cannot write " + dest.string();
             return false;
         }
 
