@@ -117,8 +117,8 @@ Highest risk in the plan: a mistake here computes with a zero and says nothing.
     rules, and none of these is on the accepted list: it means "never runs", and they do run.
   - **Host code that must change:** `imports.cpp:2988` (fixed by `4720508`), `debug_tunables_cw.cpp:746`
     and `crash_report.cpp` (CTR at 201, 296 and 562). All of it fails to compile until changed.
-  - **Order:** `skip_msr` is on (`imported-fixes.md` §26). Next `cr_as_local`, `xer_as_local`, `reserved_as_local` and
-    `ctr_as_local`.
+  - **Order:** `skip_msr` is on (`imported-fixes.md` §26), and so are `cr_as_local`, `xer_as_local`,
+    `reserved_as_local` and `ctr_as_local` (§46).
   - **Later, only together:** `non_argument_as_local` and `non_volatile_as_local`. These have real
     hazards. They need `config/local_sync.toml` (240 functions today), and 12 functions whose address is
     taken must be read first.

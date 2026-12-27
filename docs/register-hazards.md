@@ -3,8 +3,8 @@
 Written 2026-12-25 for story 3.1 and 3.2 of `backport-case-zero-forward.md`, as research only.
 
 **Since then (same day, `imported-fixes.md` §26):** the detector is in `tools/`, it knows the two
-rules below, the accepted list exists, and `skip_msr` is on. Every other option is still off, and
-the tripwires are not written yet.
+rules below, the accepted list exists, and `skip_msr` is on. On 2026-12-27 (§46) the tripwires were
+written and `cr_as_local`, `ctr_as_local`, `xer_as_local` and `reserved_as_local` went on.
 
 XenonRecomp can keep guest registers in C++ locals instead of the shared `PPCContext`. A local
 belongs to one function and starts at zero. Code that expects a register from another function then
@@ -224,10 +224,10 @@ trial sync list.
 
 | option | verdict | reason |
 |---|---|---|
-| `cr_as_local` | Safe after the common work | H1 only, 3 unreachable functions |
-| `xer_as_local` | Safe after the common work | No hits, and `xer.so` is never written |
-| `reserved_as_local` | Safe after the common work | No hits |
-| `ctr_as_local` | Safe after the common work, plus the three host files | H2 is a false alarm. No sync entry needed |
+| `cr_as_local` | **On** | H1 only, 3 unreachable functions |
+| `xer_as_local` | **On** | No hits, and `xer.so` is never written |
+| `reserved_as_local` | **On** | No hits |
+| `ctr_as_local` | **On** | H2 is a false alarm. No sync entry needed |
 | `skip_msr` | **On** | H3 is a false alarm. No host reader. It uses neither the accepted list nor the tripwires |
 | `skip_lr` | Safe only with the four named targets | Leave off until the list, the gate and `caller_lr.h` are in |
 | `non_argument_as_local`, `non_volatile_as_local` | Leave off for now. Only together, and only with the generated sync list | Real hazards, see below |

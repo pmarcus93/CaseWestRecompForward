@@ -2657,8 +2657,16 @@ again without a `[launcher] dropped:` line, the system never delivered it.
   same as the installed game's.
 - `cw_runtime --smoke` passes.
 
-**Owed:** all of it in the launcher's window: a drop, the file window, each refusal, the message box after
-PLAY. Windows and Linux builds. A disk that is really full.
+**In the launcher's window** (each case in its own empty folder): Case Zero's package, a sound file, a cut
+package, a file without read permission and a folder without the game are each refused with the message above.
+The real package, dropped as its folder, installs, and all 305 files are the same as the installed game's. The
+file window opens. PLAY with a cut package or a damaged `default.xex` shows the message box.
+
+The drops were simulated. sdl2-compat 2.32.76, Homebrew's sdl2, crashes when a program pushes its own
+`SDL_DROPFILE`, so `CW_LAUNCHER_PAD_TEST=DROP:path` uses an event of its own. A real drop does not go that way.
+
+**Owed:** a real drag from Finder. Choosing a file in the file window. Windows and Linux builds. A disk that is
+really full.
 
 ## §43: The performance panel, and more diagnostics (Case Zero #37, #38, #46, #47), 2026-12-27
 
@@ -2716,8 +2724,11 @@ constant check and the 1x1 texture log line.
 **Cost.** Off: one setting read, about 5 ns, twice a frame. On: drawing the panel took 0.02 ms at
 720 lines and 0.03 ms at 1080, on the renderer thread, measured outside the game. The panel shows its own cost.
 
-**Owed:** every check in the game, the blended panel on a screen above all; Windows and Linux; the Windows
-sampler, which has not been run.
+**In the game** (M4 Pro, 30 fps cap, tutorial with its zombie fight): both layouts, solid at the top left and at 50%
+at the bottom right. Every reading is a number, the text stays readable, and the panel's own cost reads 0.1 ms in
+the fight. `CW_THREAD_COUNTERS=300` prints its lines. `CW_SETTINGS_FILE` was used for both.
+
+**Owed:** the F6 key and the rows by hand in play; Windows and Linux; the Windows sampler, which has not been run.
 
 ## §44: Texture memory has a limit, and a reused image gets the right levels (Case Zero #56, #58, #63), 2026-12-27
 
@@ -2773,12 +2784,22 @@ slots are used.
 `image_blocks_test` makes 1.2 million checks (overlap, second return, alignment, merging, empty blocks) and passes.
 Five faults put in on purpose, one at a time, each made it fail.
 
-**Not run in the game yet. Owed:**
+**In the game** (M4 Pro, 30 fps cap, MSAA off, tutorial with its zombie fight, one run an arm, 0 faults and 0
+missing shaders in all of them):
 
-* A low limit (32 MB) with `CW_VK_SYNC_VALIDATION=1`, against `CW_VK_TEX_LIMIT_MB=0`.
-* `CW_VK_TEX_FORCE_REUSE=1` with and without `CW_VK_NO_LEVEL_REBUILD=1`.
-* The recycler at `CW_VK_MAX_TEXTURES=256`.
-* An hour of play at the default limit, frame times, Windows and Linux.
+| Run | Result |
+|---|---|
+| Limit 32 MB | 1,194 textures freed, 234 built again. Textures held 56 MB after 150 s |
+| `CW_VK_TEX_LIMIT_MB=0` | None freed, 148 MB |
+| Forced reuse | 289 images rebuilt, no magenta in 26 captures |
+| Forced reuse, `CW_VK_NO_LEVEL_REBUILD=1` | None rebuilt, magenta in 5 of 26 captures, 52 to 170 pixels |
+| `CW_VK_MAX_TEXTURES=256` | 907 slots recycled, blocks stay at 64 MB |
+| Defaults | None freed: this run holds 149 MB, under the limit |
+
+No memory was refused in any run. The validation layer, with synchronization checks, gives the same three messages
+with the limit on and off, and the small table adds none.
+
+**Owed:** an hour of play at the default limit, held items in play, frame times, Windows and Linux.
 
 ## §45: PlayStation pads vibrate over Bluetooth (Case Zero #69: `affee9f`), 2026-12-27
 
@@ -2810,3 +2831,41 @@ left at 0 when the environment says 0 (sdl2-compat 2.32.76).
 
 **Owed:** no pad has been tried here. A DualSense and a DualShock 4 on Bluetooth, two of them at once with a switch
 between them, a release build (SDL 2.32.10) on each system. Case Zero tested one DualSense on Windows.
+
+## §46: Four register groups live in local variables (Case Zero #3: `7c6e07f`, `4720508`), 2026-12-27
+
+| | |
+|---|---|
+| **Change** | The condition register, the count register, the carry flags and the reservation are C++ locals in each translated function. Before, every write went to memory that nothing read again |
+| **Why** | The compiler can drop a local that nothing reads. It cannot drop a store to the shared context |
+| **Files** | `config/CaseWest.toml`, `runtime/cpu/local_register_tripwires.cpp` (new), `runtime/cpu/crash_report.cpp`, `debug_tunables_cw.cpp`, `runtime/kernel/imports.cpp` |
+| **Control** | `cr_as_local`, `ctr_as_local`, `xer_as_local` and `reserved_as_local` in the config, then rebuild `ppc/`. `tools/gen_ppc_options_off.sh` makes a tree with every option off |
+| **Still off** | `non_argument_as_local` and `non_volatile_as_local`, which have real hazards, and `skip_lr`. See `docs/register-hazards.md` |
+
+**Rebuild `ppc/` for this.** Uses of the shared context in it: `cr` 319,162 to 0, `ctr` 78,403 to 0, `xer` 170,654
+to 0, `reserved` 850 to 0. The program is 7% smaller.
+
+**Host code that read these registers:** the crash report and the debug menu printed the count register and now say
+that it is not visible. The stubs for exports the runtime makes itself were told apart by that register, so each now has its own
+(`4720508`).
+
+**Tripwires.** 7 functions read a register that another function set. Nothing in the image reaches them. Each now
+reports in the log if it ever runs. `tools/find_local_register_hazards.py` fails if one has no tripwire, shown by
+taking one out.
+
+**Checked:** the hazard check is clean, with 34 places in those 7 functions and none elsewhere. No dropped branch and
+no switch left out. `--smoke` and the unit tests pass. Four runs through the tutorial's zombie fight: 0 faults, 0
+missing shaders, no tripwire, and the same picture as before.
+
+**Measured** (M4 Pro on battery, 30 fps cap, two runs a build in the order new, old, old, new). CPU time a frame:
+
+| Scene | Thread | Before | After |
+|---|---|---|---|
+| Zombie fight, about 2,400 draws | game logic | 4.67 and 4.58 ms | 4.00 and 3.85 ms (-15%) |
+| | game drawing | 5.76 and 5.72 ms | 4.84 and 4.70 ms (-17%) |
+| Before the fight, about 475 draws | game logic | 1.68 and 1.68 ms | 1.38 and 1.41 ms (-17%) |
+| | game drawing | 2.53 and 2.52 ms | 2.35 and 2.36 ms (-7%) |
+
+The packet walk and the GPU do not change, as expected. Nothing was measured without the cap.
+
+**Owed:** a full play session with movies without a tripwire, frame rate without the cap, Windows and Linux.
