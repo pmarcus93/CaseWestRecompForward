@@ -347,6 +347,7 @@ add_executable(cw_runtime
     cpu/native_kbm.cpp               # part 92 (Case Zero): native KB/M via the title's own input layer
     cpu/camera_fov.cpp               # Case Zero parts 62/108 (imported part 11): the game-side fov substitution — the ultrawide/16:10 CULLING fix; addresses re-derived here
     cpu/fence_wait.cpp               # Case Zero part 107 (imported part 11): the Draw Thread fence wait parked on a futex — addresses re-derived here
+    cpu/local_register_tripwires.cpp # reports a call to a function the register options assume is never reached
     cpu/rumble_guest.cpp             # Case Zero part 108 (imported part 11): the rumble tick at 30 Hz (CW_RUMBLE_TICK_HZ) + the probe (CW_RUMBLE_TRACE) — addresses re-derived here
     cpu/havok_threads.cpp            # Case Zero part 118 (imported part 12): the Havok worker count (CW_HAVOK_WORKERS) — addresses re-derived here
     cpu/ring_kick.cpp                # the guest's ring kick ends the walk's nap (CW_PUMP_WAKE); address re-derived here
