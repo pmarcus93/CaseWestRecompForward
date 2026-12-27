@@ -60,10 +60,7 @@
 #endif
 
 #include "../thirdparty/miniz/miniz.h"
-
-#ifndef CW_GAME_VERSION
-#define CW_GAME_VERSION "dev"
-#endif
+#include "project_version.h"
 
 // The Vulkan version fields, without pulling vulkan.h into this file.
 #define VK_VERSION_MAJOR_(v) ((v) >> 22)
@@ -526,7 +523,8 @@ void WriteReport(std::unique_ptr<Pending> p)
     {
         char b[1280];
         snprintf(b, sizeof b,
-                 "game: Dead Rising 2: Case West (recomp) %s\n"
+                 "game: Dead Rising 2: Case West\n"
+                 "build: %s %s (%s)\n"
                  "os: %s\n"
                  "cpu: %s (%u threads)\n"
                  "gpu: %s\n"
@@ -537,7 +535,8 @@ void WriteReport(std::unique_ptr<Pending> p)
                  "resolution: %ux%u (%s), msaa %d, vsync %s, fps cap %d, shadows %d, fov %d\n"
                  "signed_in: %s\n"
                  "trigger: %s at %s\n",
-                 CW_GAME_VERSION, os.c_str(), cpu.c_str(), std::thread::hardware_concurrency(),
+                 ProjectName(), ProjectVersion(), ProjectBuild(), os.c_str(), cpu.c_str(),
+                 std::thread::hardware_concurrency(),
                  g_gpu.c_str(), g_driver.c_str(), vk, renderer.c_str(),
                  (unsigned long long)ram, rw, rh,
                  DisplayModeName(Settings_DisplayMode()), Settings_Msaa(),
@@ -557,7 +556,7 @@ void WriteReport(std::unique_ptr<Pending> p)
         snprintf(b, sizeof b, "  \"title_id\": \"58410b00\",\n  \"game\": \"Dead Rising 2: Case West\",\n"
                               "  \"game_version\": \"%s\",\n  \"captured_at\": \"%s\",\n"
                               "  \"trigger\": \"%s\",\n  \"files\": [\n",
-                 JsonEscape(CW_GAME_VERSION).c_str(), Rfc3339(p->wall).c_str(),
+                 JsonEscape(ProjectBuild()).c_str(), Rfc3339(p->wall).c_str(),
                  JsonEscape(p->trigger).c_str());
         j += b;
     }
@@ -575,7 +574,7 @@ void WriteReport(std::unique_ptr<Pending> p)
                  "\"resolution\": \"%ux%u\", \"display_mode\": \"%s\", \"game_version\": \"%s\" }\n}\n",
                  JsonEscape(os).c_str(), JsonEscape(cpu).c_str(), JsonEscape(g_gpu).c_str(),
                  JsonEscape(g_driver).c_str(), (unsigned long long)ram, vk, rw, rh,
-                 DisplayModeName(Settings_DisplayMode()), JsonEscape(CW_GAME_VERSION).c_str());
+                 DisplayModeName(Settings_DisplayMode()), JsonEscape(ProjectBuild()).c_str());
         j += b;
     }
     ok = ok && WriteFile(partial / "capture.json", j.data(), j.size());
