@@ -34,7 +34,10 @@ if [ -z "$(git status --porcelain --untracked-files=no)" ]; then ok "no tracked 
 else no "tracked files are modified:"; git status --short --untracked-files=no; fi
 
 grep -qE "^## \[${VERSION//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
-    && ok "CHANGELOG.md has a dated section" || no "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD'"
+    && ok "CHANGELOG.md has a dated section" \
+    || { [ "${1:-}" = --untagged ] && grep -qxF "## [$VERSION] - Unreleased" CHANGELOG.md \
+         && ok "CHANGELOG.md has a section without a date yet"; } \
+    || no "CHANGELOG.md has no '## [$VERSION] - YYYY-MM-DD'"
 [ -f "docs/release-notes-$TAG.md" ] && ok "docs/release-notes-$TAG.md exists" \
     || no "no docs/release-notes-$TAG.md"
 

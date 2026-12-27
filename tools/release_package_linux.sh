@@ -32,12 +32,16 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=${1:-$ROOT/runtime/build-release}
 OUT=${2:-$ROOT/dist}
-NAME=CaseWestRecomp
+NAME=CaseWestRecompForward
+VERSION=$(cat "$ROOT/VERSION")
 STAGE=$OUT/$NAME
-# THE VARIANT KNOBS (v1.1.0-steamdeck, Case Zero's v1.0.2-steamdeck). All default to the
-# desktop artifact's behaviour, so an unset environment produces exactly the archive this
-# script has always produced — the variant is additive and the normal release path is
-# untouched.
+# Where the ffmpeg source and the SDL2 prefix are: the host scripts' defaults, or wherever
+# tools/release_build_oldbase.sh put them for a container build (it exports both).
+# THE VARIANT KNOBS (v1.0.2-steamdeck by hand, v1.1.0 in the script — ported back from
+# Case West's tools/release_package_linux.sh, which was ported from that hand build).
+# All default to the desktop artifact's behaviour, so an unset environment produces
+# exactly the archive this script has always produced — the variant is additive and the
+# normal release path is untouched.
 #   CW_PKG_SUFFIX      archive name suffix; empty = "linux-x86_64"
 #   CW_PKG_TARGZ=1     write .tar.gz instead of .tar.zst (a Deck extracts .gz by
 #                      double-click in Dolphin; zstd needs a terminal)
@@ -46,8 +50,6 @@ STAGE=$OUT/$NAME
 #   CW_PKG_README=path     ship this README.md instead of tools/release/README.md
 #   CW_PKG_EXTRA_DEFAULTS  extra KEY=VALUE lines appended to cw_defaults.env
 PKG_SUFFIX=${CW_PKG_SUFFIX:-linux-x86_64}
-# Where the ffmpeg source and the SDL2 prefix are: the host scripts' defaults, or wherever
-# tools/release_build_oldbase.sh put them for a container build (it exports both).
 FFWORK=${CW_FFMPEG_WORK:-/var/tmp/cw-ffmpeg-build}
 SDL2PFX=${CW_SDL2_PREFIX:-$ROOT/thirdparty/sdl2}
 
@@ -81,7 +83,7 @@ if ldd "$BUILD/cw_runtime" | grep -qE 'libcurl|libssl|libcrypto'; then
     tools/release_build_oldbase.sh   (builds the static curl and configures with it)"
 fi
 
-echo "==> staging $STAGE"
+echo "==> Case West Recomp Forward $VERSION, staging $STAGE"
 # PRESERVE PLAYER DATA ACROSS A REPACKAGE (part 85, and the Windows script carries the
 # same guard with the story of why): a staged folder that has been PLAYED holds the
 # player's package, extracted game, save and grown shader cache under assets/, and an
@@ -118,6 +120,7 @@ if [ -n "${CW_PKG_SYSTEM_CXX:-}" ]; then
     BUNDLE_RE='libSDL2|libavcodec|libavutil'
     echo "    CW_PKG_SYSTEM_CXX: libstdc++ and libgcc_s are NOT bundled (system's are used)"
 fi
+
 ldd "$BUILD/cw_runtime" | awk '/=>/ {print $3}' | grep -E "$BUNDLE_RE" | while read -r so; do
     [ -f "$so" ] || continue
     # Copy the real file AND recreate the SONAME symlink, because the DT_NEEDED entry
@@ -160,6 +163,7 @@ DXC_SRC=${CW_DXC_LIB:-$HOME/GithubRepo/XenosRecomp/thirdparty/dxc-bin/lib/x64/li
   Point CW_DXC_LIB at a libdxcompiler.so (XenosRecomp's thirdparty/dxc-bin has one)."
 cp "$DXC_SRC" "$STAGE/lib/libdxcompiler.so"
 cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$STAGE/lib/LICENSE.DXC"
+cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$STAGE/lib/LICENSE.XENIA"
 printf '    %-30s %8s KB\n' "libdxcompiler.so" "$(( $(stat -c%s "$DXC_SRC") / 1024 ))"
 
 # The drop-in step's dev-side tool, kept as the REFERENCE implementation: the runtime
@@ -171,18 +175,14 @@ cp "$ROOT/tools/extract_stfs.py" "$STAGE/tools/"
 cat > "$STAGE/assets/package/PUT_YOUR_GAME_HERE.txt" <<'TXT'
 Put your own copy of the Dead Rising 2: Case West XBLA package in this directory.
 
-It is the file your Xbox 360 downloaded. On the console's storage it lives at
-
-    Content/0000000000000000/58410B00/000D0000/<a long hash, no file extension>
-
-and it is about 1.2 GB. Copying the whole 58410B00 folder in here works too — the
+It is one file of about 1.2 GB with no extension. A folder that contains it works too: the
 runtime looks recursively.
 
 This build ships no game data and cannot supply it. Nothing else goes in this
 directory; the unpacked files are written to ../game/ on first run.
 TXT
 
-cp "$ROOT/LICENSE" "$STAGE/"
+cp "$ROOT/LICENSE" "$ROOT/CHANGELOG.md" "$STAGE/"
 cp "${CW_PKG_README:-$ROOT/tools/release/README.md}" "$STAGE/README.md"
 
 # THE PRE-WARM SEED (part 85): pipeline keys from an operator playthrough, read by
@@ -279,6 +279,7 @@ echo "==> generating THIRD_PARTY.md"
     echo '| o1heap | MIT | compiled in (the guest heaps) |'
     echo '| SIMDe | MIT | compiled in (the guest VMX unit) |'
     echo '| miniz (Rich Geldreich, RAD Game Tools) | public domain / unlicense | compiled in (the PNG writer of the F8/F9 bug-report capture) |'
+    echo '| Xenia (Ben Vanik) | BSD 3-Clause | the packed-mip layout rule in the renderer follows its `GetPackedMipOffset`; license in `lib/LICENSE.XENIA` |'
     echo '| Vulkan loader | Apache 2.0 | NOT bundled — the host system supplies it |'
     echo '| XenonLive client library (libxlive) | see the XenonLive repository | compiled in: the account, achievements, friends and co-op sessions over the XenonLive service |'
     echo '| curl (libcurl) | curl licence (MIT-style) | compiled in, static, HTTP(S) only |'
@@ -334,7 +335,7 @@ if [ -n "${CW_PKG_TARGZ:-}" ]; then
 else
     tar --zstd -cf "$TAR" -C "$OUT" "$NAME"
 fi
-sha256sum "$TAR" > "$TAR.sha256"
+(cd "$OUT" && sha256sum "$(basename "$TAR")" > "$(basename "$TAR").sha256")
 
 printf '    %s  %s MB\n' "$(basename "$TAR")" "$(( $(stat -c%s "$TAR") / 1024 / 1024 ))"
 cat "$TAR.sha256" | sed 's/^/    /'
