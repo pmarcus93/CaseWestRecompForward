@@ -160,6 +160,14 @@ done)
 $NEWER"
 echo "==> every binary runs on macOS $MIN"
 
+# Nothing here may name the builder's home folder.
+NAMED=$(for f in "$MACOS/cw_runtime" "$LIB"/*.dylib; do
+    t=$(strings -a "$f" | grep -F "$HOME/" | head -2 | cut -c1-120) || true
+    [ -z "$t" ] || printf '    %s: %s\n' "$(basename "$f")" "$t"
+done)
+[ -z "$NAMED" ] || fail "paths from this Mac are in the app (use tools/release_build_macos.sh):
+$NAMED"
+
 # MoltenVK's ICD manifest, relative to the manifest's own directory.
 cat > "$APP/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" <<'JSON'
 {

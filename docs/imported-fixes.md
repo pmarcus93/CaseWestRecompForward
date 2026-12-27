@@ -2909,8 +2909,11 @@ the loader reports as a missing layer.
 
 `vk_bringup_test` passes. It shows that the real loader refuses the old request (-7) and accepts the new one.
 
-**Owed:** a start of the app from Finder, one run with `CW_VK_SYNC_VALIDATION=1` and no layer, and the message on
-screen. Windows and Linux are not built.
+**In the game** (the packaged app, 30 fps cap): it reaches the title screen at a steady 30 fps on its own MoltenVK, with
+no library from Homebrew. With `CW_VK_SYNC_VALIDATION=1` and no layer, it says so and starts. With no driver, the
+error box shows the advice for a Mac. A developer build loads 32 libraries from Homebrew in the same check.
+
+**Owed:** a start of the app from Finder. Windows and Linux are not built.
 
 ## §BB: The Mac release build, and one version number (Case Zero `42f46e6`, `af915de`, `e96b512`, `d3bbd98`), 2026-12-27
 
@@ -2936,12 +2939,16 @@ screen. Windows and Linux are not built.
 **Not changed:** the executable `cw_runtime`, the save and settings folders, and the names of the Windows and Linux
 packages.
 
-**Checked:** `project_version_test.sh` gives the build's reader and the scripts' reader the same 15 good and bad versions.
-SDL2, ffmpeg and the runtime were built for macOS 15.0; the prebuilt DXC says 15.0 and MoltenVK 12.0. The packager
-refused Homebrew's Vulkan loader, which is built for 27.0. A trial package with that loader has no library path outside
-the app and the system, a valid ad-hoc signature, passes `--smoke`, and is 26 MB. It holds no game files. As before, it
-has the translated program, `prewarm.keys` and `vs_recipes.bin`.
+**Nothing in the app names the builder's folders.** The compiler, ffmpeg and the Vulkan loader each wrote the build
+folder into their output, account name included, and the loader would also have looked for settings there. The build
+script removes them. The packager refuses an app that has any, shown with the build from before.
 
-**Owed:** the Vulkan loader step has not been run, so there is no package for macOS 15 yet. A start on a Mac with
-macOS 15, a first install from the package, `CHANGELOG.md` and the release notes that `release_check.sh` asks for, and
-the Forward names in the Windows and Linux packages. The binaries still contain the build folder's path.
+**Checked:** `project_version_test.sh` gives the build's reader and the scripts' reader the same 15 good and bad versions.
+The sources of the Vulkan loader were compared with Khronos's tag, commit included. SDL2, ffmpeg, the loader and the
+runtime are built for macOS 15.0; the prebuilt DXC says 15.0 and MoltenVK 12.0. The packager refused Homebrew's loader,
+which is built for 27.0. The package has no library path outside the app and the system, a valid ad-hoc signature,
+passes `--smoke`, runs, and is 26 MB. It holds no game files. As before, it has the translated program, `prewarm.keys`
+and `vs_recipes.bin`.
+
+**Owed:** a start on a Mac with macOS 15, a first install from the package, `CHANGELOG.md` and the release notes that
+`release_check.sh` asks for, and the Forward names in the Windows and Linux packages.

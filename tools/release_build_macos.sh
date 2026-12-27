@@ -42,6 +42,11 @@ done
 [ -z "${CW_CLEAN_DEPS:-}" ] || rm -rf "$TP"
 mkdir -p "$WORK"
 
+# The builder's folders and account name must not be in what players download. The compiler
+# writes them wherever code uses __FILE__. The packager checks the result.
+MAP="-ffile-prefix-map=$ROOT/= -ffile-prefix-map=$HOME/="
+export CFLAGS="$MAP ${CFLAGS:-}" CXXFLAGS="$MAP ${CXXFLAGS:-}"
+
 # $1 = file name, $2 = URL, $3 = sha256
 fetch() {
     [ -f "$WORK/$1" ] || { curl -fsSL --retry 3 -o "$WORK/$1.part" "$2" && mv "$WORK/$1.part" "$WORK/$1"; }
@@ -78,6 +83,8 @@ if ! have "$TP/ffmpeg-lgpl/lib/libavcodec.62.dylib"; then
         --disable-swscale --disable-swresample --disable-network --disable-iconv \
         --enable-decoder=xma1,xma2 --disable-gpl --disable-nonfree --disable-version3
      grep -qE '^#define CONFIG_(GPL|NONFREE) 1' config.h && fail "this ffmpeg is GPL or non-free"
+     # ffmpeg keeps its configure line as text, with the install folder in it.
+     sed -i '' "/FFMPEG_CONFIGURATION/s|$ROOT/||g" config.h
      quiet make -j"$JOBS"
      quiet make install)
 fi
@@ -99,7 +106,8 @@ if ! have "$TP/vulkan/lib/libvulkan.1.dylib"; then
     quiet cmake -S "$WORK/Vulkan-Headers" -B "$WORK/headers-build" -G Ninja -DCMAKE_INSTALL_PREFIX="$TP/vulkan"
     quiet cmake --install "$WORK/headers-build"
     quiet cmake -S "$WORK/Vulkan-Loader" -B "$WORK/loader-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$TP/vulkan" -DVULKAN_HEADERS_INSTALL_DIR="$TP/vulkan" -DBUILD_TESTS=OFF
+        -DCMAKE_INSTALL_PREFIX="$TP/vulkan" -DVULKAN_HEADERS_INSTALL_DIR="$TP/vulkan" -DBUILD_TESTS=OFF \
+        -DSYSCONFDIR=/etc
     quiet cmake --build "$WORK/loader-build" -j"$JOBS"
     quiet cmake --install "$WORK/loader-build"
 fi
