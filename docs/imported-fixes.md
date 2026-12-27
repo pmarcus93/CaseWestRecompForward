@@ -2902,8 +2902,15 @@ batches keep the layout, the copy order and one entry for each image in a barrie
 barrier calls instead of 1,400. That test fails when a repeated texture does not start a new group. The worker queue
 ran 11,680 jobs under the thread, address and undefined behaviour sanitizers with no wrong byte.
 
-**Owed:** a run under the validation layer with synchronization checks, a loading screen on both sides, Windows and
-Linux.
+**In the game** (M4 Pro, 30 fps cap, two runs a side, from the start into the first area): the log shows both sides.
+The largest burst, about 300 textures, is on screen for one frame of 33 ms on both sides, so no gain shows here at 30
+fps. Freeing its memory takes 0.01 ms with a worker and 0.1 ms without. The validation layer with synchronization
+checks gives the same three messages as before.
+
+**Without worker threads** (`CW_VK_NO_PARALLEL_GUARD=1`, or a CPU with no core to spare) the draw thread frees the
+memory itself. Otherwise nobody would.
+
+**Owed:** the same without the frame cap, Windows and Linux.
 
 ## §48: The game's sound stays out of a DualSense on Windows (Case Zero #53: `e66cdbc`), 2026-12-27
 
@@ -2968,7 +2975,14 @@ the title's loop: 100 questions in a row take about 1 ms, and about 1,270 ms wit
 distance and no message is read during an update. It passes under the thread sanitizer, and fails with each of three
 faults put in on purpose.
 
-**Owed:** the game itself, on both sides, then a play session with sound, Windows and Linux.
+**In the game** (M4 Pro, 30 fps cap, `CW_AUDIO_ASK_TRACE=1`, the highest and the sum of the 10 s lines):
+
+| Route | Control | On |
+|---|---|---|
+| Start to the first area, two runs a side | 5 waits of 3 ms or more a run, longest 9.3 and 9.8 ms | None, longest 0.3 ms |
+| Quit from a level to the main menu, one run a side | 31 waits of 3 ms or more, 307 ms in all in the 10 s around it, longest 12.6 ms | None, 1.8 ms in all |
+
+**Owed:** a play session with sound, Windows and Linux.
 
 ## §50: The log names the heap that runs out (Case Zero: `5e6fa84`, `34ff589`), 2026-12-27
 
@@ -3013,9 +3027,18 @@ fails with each of six faults put in on purpose. A throwaway program ran them on
 and queries with the real image in memory: of a 4 MB heap with 1,193,776 bytes free, 3,000,000 bytes failed with the
 right line, 1,193,777 failed, and exactly 1,193,776 were given.
 
-**Owed:** the game itself. A play session with `CW_HEAP_WATCH=1` through the largest areas, to see how low the
-"Streaming world heap" gets. Case Zero found 1.3 MB of its heap free after loading the street of Case 0-2, and
-made it 8 MB larger for that reason. Case West's is not measured and not changed.
+**In the game** (30 fps cap, one run a level, about three minutes each, no failed allocation). The lowest that the
+largest free block got, with the heap sizes from before §53:
+
+| Heap | Size | First area | Crowd | Case 2-1 |
+|---|---|---|---|---|
+| Streaming world | 25.4 MB | 0.88 MB | 0.88 MB | 7.05 MB |
+| SW Texture | 179.6 MB | 8.80 MB | 19.96 MB | 67.54 MB |
+| Zombie, with 16 MB for mods | 44.8 MB | 21.13 MB | 21.38 MB | 25.22 MB |
+
+Several heaps are full from the start by design, such as the clothing heaps.
+
+**Owed:** a long session through every area with the watch on.
 
 ## §51: The Mac app uses only its own graphics driver (Case Zero #5, #30: `0e3eb6a`, `c718e08`, `1a3920a`), 2026-12-27
 
@@ -3098,3 +3121,35 @@ and `vs_recipes.bin`.
 
 **Owed:** a start on a Mac with macOS 15, a first install from the package, `CHANGELOG.md` and the release notes that
 `release_check.sh` asks for, and the Forward names in the Windows and Linux packages.
+
+## §53: More memory for the streaming world (Case Zero #61: `0060d25`, `1773544`), 2026-12-27
+
+| | |
+|---|---|
+| **Change** | The Streaming world heap gets 8 MB from the texture heap. The 16 MB that the texture heap gave to zombie mods go back to it |
+| **Why** | The game crashes when the Streaming world heap is full. It had 0.88 MB free in two of three levels (§50), less than the 1.3 MB Case Zero found |
+| **Files** | `runtime/cpu/stream_heap.cpp` and `.h` (new), `runtime/cpu/zombie_heap.cpp` |
+| **Controls** | `CW_STREAM_HEAP_GROWTH_MB=0` keeps the title's size. `CW_ZOMBIE_HEAP_GROWTH_MB=16` brings the setup from before back, whole |
+| **For mods** | Mods that add zombie types need `CW_ZOMBIE_HEAP_GROWTH_MB=16` from now on. Without it they can run the Zombie heap out and crash |
+
+**Guest address:** `sub_82484BB0` returns the size. Its one caller, `sub_8242EB90`, keeps the answer in r29 and uses it
+for the block (`sub_82792530`) and for the heap in it (`sub_82790278`). `sub_82484BF8`, the texture heap's size, is
+asked next, and `zombie_heap.cpp` already hooks it. `CW_NO_ZOMBIE_HEAP_GROWTH` is gone, because off is the default.
+
+**Predicted, then measured in the first area:** 8.9 MB free in the Streaming world heap (8.88), and about 16.8 MB in the
+texture heap (16.2). The Zombie heap, at the title's size, has 5.1 MB free. With `CW_ZOMBIE_HEAP_GROWTH_MB=16` all three
+sizes are the old ones. No fault, no missing shader.
+
+**Not shown:** a crash from this heap in Case West. None was seen here.
+
+**Owed:** a long session through every area, and a mod with new zombie types on both sides.
+
+## §54: An error while closing the game (found here), 2026-12-27
+
+Closing the window prints a report about menu widgets. It follows addresses in the game's memory, and after some menus
+one of them belonged to a widget that no longer existed. The report then read address 3 and the exit stopped with a
+fault in the log. The pipeline cache is saved right after that report, so it was not saved, and the next start would
+have had to build it again.
+
+The report now skips addresses that cannot be read, and the cache is saved before it. Found with the pause menu's
+"Quit game?" box open: two runs of two had the fault.
