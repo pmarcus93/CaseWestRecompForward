@@ -2040,6 +2040,12 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
     return m;
 }
 
+uint32_t LauncherTestDrop()
+{
+    static const uint32_t type = SDL_RegisterEvents(1);
+    return type;
+}
+
 // One CW_LAUNCHER_PAD_TEST input, pushed as the events its device would send. A press
 // carries its release, and a stick its return to centre.
 bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
@@ -2093,8 +2099,10 @@ bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
     }
     if (in.rfind("DROP:", 0) == 0)
     {
-        e.type = SDL_DROPFILE;
-        e.drop.file = SDL_strdup(in.c_str() + 5);
+        // Not pushed as SDL_DROPFILE: sdl2-compat (2.32.76, Homebrew's sdl2) crashes on one it
+        // did not make itself. The launcher's loop turns this into the event.
+        e.type = LauncherTestDrop();
+        e.user.data1 = SDL_strdup(in.c_str() + 5);
         return SDL_PushEvent(&e) >= 0;
     }
     const bool click = sscanf(in.c_str(), "CLICK:%d:%d", &x, &y) == 2;
@@ -2455,6 +2463,12 @@ bool Host_RunLauncher(const std::string& xexPath)
             const uint32_t stickWas = stickHeld;
             bool idle = false;
             SettingsMenu::Action a;
+            if (testing && e.type == LauncherTestDrop())
+            {
+                char* const file = static_cast<char*>(e.user.data1);
+                e.type = SDL_DROPFILE;
+                e.drop.file = file;
+            }
             switch (e.type)
             {
             case SDL_QUIT:
