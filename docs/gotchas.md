@@ -3422,7 +3422,8 @@ measurements). `runtime/cpu/zombie_heap.cpp` takes 16 MiB off the SW Texture hea
 function `sub_82484BF8`, one caller at boot: 205,054,976 → 188,277,760) and gives them to the
 Zombie heap (its block `sub_82792530` and heap `sub_82790278`, only from the return
 addresses `0x82588994` / `0x825889AC` with the title's size, and only after the texture heap
-shrank). Off switch `CW_NO_ZOMBIE_HEAP_GROWTH=1`; `CW_ZOMBIE_HEAP_GROWTH_MB=N` (1..64).
+shrank). **Off by default since 2026-12-27** (`imported-fixes.md` §53): `CW_ZOMBIE_HEAP_GROWTH_MB=16` turns it on
+for mods.
 
 **Verified 2026-10-13, headless** (a copy of the save, Storage Pens, no mods): both
 `[zombieheap]` lines, no fault, zombies drawn in play past frame 24,000. Case West's own
