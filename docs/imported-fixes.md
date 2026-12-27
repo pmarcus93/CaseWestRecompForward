@@ -2568,3 +2568,37 @@ A run that starts too close shows each frame one refresh (8.3 ms) later from the
 within about 7 s of the first scheduled frame.
 
 **Owed:** play, other caps and refresh rates, Windows and Linux, and the same check in Case Zero.
+
+## §41: Content hashes use AES instructions on arm64 (Case Zero #47: `68a400a`), 2026-12-27
+
+| | |
+|---|---|
+| **Change** | The hash that notices a changed texture or buffer uses AES instructions for blocks of 128 bytes and up. Every byte is still read |
+| **Why** | Case Zero measured 23% less guard thread time and 4 to 5% less CPU energy a frame on an iPad Air M1, and no higher frame rate |
+| **Files** | `runtime/gpu/guard_fold.h` (new), `vk_renderer.cpp`, `tools/guard_fold_test.cpp` (new) |
+| **Control** | `CW_VK_NO_GUARD_AES=1`. The log names the hash in use. x86 always uses the old one |
+
+**What differs from Case Zero:** nothing in the logic. **Guest addresses:** none. Hashes are only compared
+inside one process and never saved, so the two methods never meet.
+
+**Checked:** `guard_fold_test` finds all 277,784 changes, and misses 30,208 when built broken on purpose.
+
+**The hash alone, M4 Pro:**
+
+| block | old | AES |
+|---|---|---|
+| 128 bytes | 15.3 GB/s | 10.2 GB/s |
+| 512 bytes | 28.2 GB/s | 30.9 GB/s |
+| 2 KB | 33.6 GB/s | 69.0 GB/s |
+| 128 KB | 34.4 GB/s | 92.8 GB/s |
+
+So blocks between 128 and about 512 bytes lose a few nanoseconds each. The limit is Case Zero's and is kept.
+
+**In the game, 30 fps cap, two runs a side:** no difference shown. The process used 0.47 and 0.50 CPU seconds a
+second with AES, 0.49 and 0.49 without. These runs ended before the zombie fight, so the heavy scene was not
+compared. One longer run with AES reached it: the picture was right, and `CW_VK_VERIFY_STALE=1` counted 6 old
+copies in 4.2 million reuses, one frame each. §39 counted 6 in 2.1 million with the old hash.
+
+No run had a fault or a missing shader.
+
+**Owed:** power use, Linux on arm64.
