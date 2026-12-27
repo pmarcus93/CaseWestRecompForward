@@ -2178,6 +2178,9 @@ an arm. Only stretches with real display times are scored. "Wait" is from the pr
 | 60 | pacing off | 400 | 0.8% (mostly 1.5 and 2.5 refreshes in turn) | 16.1 ms |
 | 60 | **default** | 550 | 100% | 18.6 ms |
 
+**Corrected 2026-12-27:** the 30 fps figure depends on where the run starts. Some runs are uneven. See the
+end of §39.
+
 So at 30 fps pacing changed nothing that can be seen here and costs 1.6 ms. At 40 and 60 fps it
 made uneven frames even. An earlier 30 fps run of the long-wait arm read 26.1 ms, so that figure moves between runs.
 
@@ -2460,7 +2463,7 @@ Case Zero measured the gain on Windows only, and says Linux and macOS are still 
 **Measured in the game, 2026-12-26, M4 Pro, 30 fps cap, MSAA off:** no gain, because this Mac is almost
 never late at that cap. Five runs, no fault and no missing shader.
 - **Title, fullscreen, in front, 120 Hz:** frames held for exactly four refreshes 100.0% with
-  `CW_CAP_LATE=0` and 99.9% with `1`, one run each. The early vblank came 2 times in 4,096.
+  `CW_CAP_LATE=0` and 99.9% with `1`, one run each (some later runs were uneven, see the end of §39). The early vblank came 2 times in 4,096.
 - **Crowd:** `CW_CAP_LATE=120`, `CW_PUMP_WAKE=2`, and both at `1`. Median 33.3 ms and 99th percentile
   33.5 ms in all three.
 
@@ -2512,7 +2515,7 @@ correction at the end of this entry.
 
 **Owed:** an uncapped run on macOS, a Windows build and its numbers, Linux.
 
-**Correction to §31 and §38: at 30 fps the frames are not always even.** Both entries give 99.9% or more
+**Correction to §31 and §38: at 30 fps the frames are not always even.** Both entries give 99.7% or more
 of frames held for exactly four refreshes, from one or two runs. That depended on where the run started.
 Ten short runs on the title screen, fullscreen, in front, at 120 Hz, alternating the build before this
 entry and this one:
