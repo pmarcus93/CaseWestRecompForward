@@ -810,3 +810,8 @@ add_executable(refresh_caps_test
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/refresh_caps_test.cpp
     host/refresh_caps.cpp)
 target_include_directories(refresh_caps_test PRIVATE host)
+
+# THE TEXTURE MEMORY BLOCKS' FREE LISTS (tools/image_blocks_test.cpp): overlap, double free,
+# alignment, merging, and when an empty block is given back. Exit 1 = a check failed.
+add_executable(image_blocks_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/image_blocks_test.cpp)
