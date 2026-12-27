@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Assemble the macOS (Apple Silicon) release artifact — release-plan milestone C.4, the
-# sibling of tools/release_package_linux.sh. Run ON the Mac (ssh czmac; see
-# docs/macos-build-setup.md), against a Release tree configured with the LGPL ffmpeg and
-# the real SDL2 built there (that doc's "Release" section has the exact cmake line).
+# sibling of tools/release_package_linux.sh. tools/release_build_macos.sh builds the tree
+# this packages and then runs it; by hand it is for repackaging that tree.
 #
 # WHY A FOLDER WITH AN .app INSIDE, AND NOT A BARE .app. The runtime finds its data root by
 # walking up from the executable to the first directory holding `assets/` (host_paths.cpp,
@@ -10,7 +9,7 @@
 # player's game package and everything first run unpacks from it live in that `assets/`,
 # so it must sit BESIDE the bundle: writing inside a signed .app would break its seal, and
 # a bundle with no `assets/` anywhere above it resolves the root to its own MacOS dir. So
-# the archive is CaseWestRecomp/{CaseWestRecomp.app, assets/package/, README...} — the
+# the archive is CaseWestRecompForward/{CaseWestRecompForward.app, assets/package/, README...} — the
 # same shape as the Linux tarball, with the .app where the Linux executable is.
 #
 # WHAT GOES INSIDE THE BUNDLE, and why each one:
@@ -40,24 +39,31 @@
 #
 # Usage:  tools/release_package_macos.sh [BUILD_DIR] [OUT_DIR]
 #   CW_FFMPEG_PREFIX / CW_SDL2_PREFIX  where the LGPL ffmpeg and SDL2 were installed
+#                                      (default: thirdparty/macos/)
 #   CW_DXC_LIB                         the arm64 libdxcompiler.dylib
+#   CW_VULKAN_LIB                      the Vulkan loader
+#   CW_MACOS_MIN                       the oldest macOS it must start on (15.0)
 #   CW_FFMPEG_TARBALL                  the ffmpeg source tarball, hashed into THIRD_PARTY.md
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-BUILD=${1:-$ROOT/runtime/build-release}
+BUILD=${1:-$ROOT/runtime/build-release-macos}
 OUT=${2:-$ROOT/dist}
-NAME=CaseWestRecomp
+NAME=CaseWestRecompForward
+VERSION=$("$ROOT/tools/project_version.sh")
+NUMBERS=$("$ROOT/tools/project_version.sh" --numbers)   # Apple's two version keys take no suffix
 STAGE=$OUT/$NAME
 APP=$STAGE/$NAME.app
-FFPFX=${CW_FFMPEG_PREFIX:-$HOME/cz/thirdparty/ffmpeg-lgpl}
-SDL2PFX=${CW_SDL2_PREFIX:-$HOME/cz/thirdparty/sdl2}
-DXC_SRC=${CW_DXC_LIB:-$HOME/cz/XenosRecomp/thirdparty/dxc-bin/lib/arm64/libdxcompiler.dylib}
-FFTAR=${CW_FFMPEG_TARBALL:-$HOME/cz/tp-work/ffmpeg-8.1.2.tar.xz}
+FFPFX=${CW_FFMPEG_PREFIX:-$ROOT/thirdparty/macos/ffmpeg-lgpl}
+SDL2PFX=${CW_SDL2_PREFIX:-$ROOT/thirdparty/macos/sdl2}
+DXC_SRC=${CW_DXC_LIB:-${XENOS_ROOT:-$HOME/GithubRepo/XenosRecomp}/thirdparty/dxc-bin/lib/arm64/libdxcompiler.dylib}
+FFTAR=${CW_FFMPEG_TARBALL:-$ROOT/thirdparty/macos/work/ffmpeg-8.1.2.tar.xz}
+VULKAN_LIB=${CW_VULKAN_LIB:-$ROOT/thirdparty/macos/vulkan/lib/libvulkan.1.dylib}
+MIN=${CW_MACOS_MIN:-15.0}
 BREW=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
-[ "$(uname -s)" = Darwin ] || fail "this script runs on the Mac (ssh czmac)"
+[ "$(uname -s)" = Darwin ] || fail "this script runs on a Mac"
 [ -x "$BUILD/cw_runtime" ] || fail "no executable at $BUILD/cw_runtime"
 [ -f "$DXC_SRC" ] || fail "no libdxcompiler.dylib at $DXC_SRC (set CW_DXC_LIB)"
 
@@ -81,7 +87,7 @@ if [ -d "$STAGE/assets" ] && { [ -d "$STAGE/assets/game" ] || [ -d "$STAGE/asset
     echo "    preserving play-copy assets ($(ls "$KEEP" | tr '\n' ' '))"
 fi
 
-echo "==> staging $STAGE"
+echo "==> Case West Recomp Forward $VERSION, staging $STAGE"
 rm -rf "$STAGE"
 MACOS=$APP/Contents/MacOS
 LIB=$APP/Contents/Frameworks
@@ -105,7 +111,7 @@ bundle() { # $1 = source dylib (symlinks resolved), $2 = the name to ship it und
 bundle "$SDL2PFX/lib/libSDL2-2.0.0.dylib" libSDL2-2.0.0.dylib
 bundle "$FFPFX/lib/libavcodec.62.dylib" libavcodec.62.dylib
 bundle "$FFPFX/lib/libavutil.60.dylib" libavutil.60.dylib
-bundle "$BREW/lib/libvulkan.1.dylib" libvulkan.1.dylib
+bundle "$VULKAN_LIB" libvulkan.1.dylib
 bundle "$BREW/lib/libMoltenVK.dylib" libMoltenVK.dylib
 bundle "$DXC_SRC" libdxcompiler.dylib
 strings "$LIB/libSDL2-2.0.0.dylib" | grep -q libSDL3 && fail "the bundled libSDL2 is sdl2-compat"
@@ -144,6 +150,24 @@ done)
 [ -z "$LEAK" ] || fail "references to build-machine libraries survive the rewrite:
 $LEAK"
 
+# THE FLOOR. Each Mach-O names the oldest macOS it was built for, and the plist must not
+# promise less than the newest of them. Nothing else here can notice: this Mac runs them all.
+NEWER=$(for f in "$MACOS/cw_runtime" "$LIB"/*.dylib; do
+    v=$(otool -l "$f" | awk '/ minos /{print $2; exit}')
+    [ "$(printf '%s\n%s\n' "$v" "$MIN" | sort -V | tail -1)" = "$MIN" ] || echo "    $(basename "$f"): macOS $v"
+done)
+[ -z "$NEWER" ] || fail "built for a macOS newer than $MIN (use tools/release_build_macos.sh):
+$NEWER"
+echo "==> every binary runs on macOS $MIN"
+
+# Nothing here may name the builder's home folder.
+NAMED=$(for f in "$MACOS/cw_runtime" "$LIB"/*.dylib; do
+    t=$(strings -a "$f" | grep -F "$HOME/" | head -2 | cut -c1-120) || true
+    [ -z "$t" ] || printf '    %s: %s\n' "$(basename "$f")" "$t"
+done)
+[ -z "$NAMED" ] || fail "paths from this Mac are in the app (use tools/release_build_macos.sh):
+$NAMED"
+
 # MoltenVK's ICD manifest, relative to the manifest's own directory.
 cat > "$APP/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" <<'JSON'
 {
@@ -176,19 +200,19 @@ for LAYOUT in playstation nintendo; do
 done
 printf 'CW_VKDRAW=1\nCW_LAUNCHER=1\n' > "$RES/cw_defaults.env"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>cw_runtime</string>
-    <key>CFBundleIdentifier</key><string>io.github.wivi514.casewestrecomp</string>
-    <key>CFBundleName</key><string>Case West Recomp</string>
-    <key>CFBundleDisplayName</key><string>Dead Rising 2: Case West (Recomp)</string>
+    <key>CFBundleIdentifier</key><string>io.github.pmarcus93.casewestrecompforward</string>
+    <key>CFBundleName</key><string>Case West Recomp Forward</string>
+    <key>CFBundleDisplayName</key><string>Case West Recomp Forward</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1.1</string>
-    <key>CFBundleVersion</key><string>1.1.1</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>CFBundleShortVersionString</key><string>$NUMBERS</string>
+    <key>CFBundleVersion</key><string>$NUMBERS</string>
+    <key>LSMinimumSystemVersion</key><string>$MIN</string>
     <key>LSArchitecturePriority</key><array><string>arm64</string></array>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
@@ -200,15 +224,13 @@ PLIST
 cp "$ROOT/tools/extract_stfs.py" "$STAGE/tools/"
 cat > "$STAGE/assets/package/PUT_YOUR_GAME_HERE.txt" <<'TXT'
 Put your own copy of the Dead Rising 2: Case West XBLA package in this directory.
-It is the file your Xbox 360 downloaded. On the console's storage it lives at
-    Content/0000000000000000/58410B00/000D0000/<a long hash, no file extension>
-and it is about 1.2 GB. Copying the whole 58410B00 folder in here works too — the
+It is one file of about 1.2 GB with no extension. A folder that contains it works too: the
 runtime looks recursively.
 
 This build ships no game data and cannot supply it. Nothing else goes in this
 directory; the unpacked files are written to ../game/ on first run.
 
-Keep this assets folder next to CaseWestRecomp.app: the app finds it by looking in the
+Keep this assets folder next to CaseWestRecompForward.app: the app finds it by looking in the
 folder it sits in.
 TXT
 cp "$ROOT/LICENSE" "$STAGE/"
@@ -224,7 +246,7 @@ echo "==> THIRD_PARTY.md"
     echo '| component | licence | how it is here |'
     echo '|---|---|---|'
     echo '| XenonRecomp / XenosRecomp (hedge-dev) | MIT | the recompiled image and the translated shaders are their output |'
-    echo '| SDL2 | zlib | `CaseWestRecomp.app/Contents/Frameworks/` |'
+    echo '| SDL2 | zlib | `CaseWestRecompForward.app/Contents/Frameworks/` |'
     echo '| ffmpeg — libavcodec, libavutil | LGPL 2.1 or later | `.../Frameworks/`; see below |'
     echo '| Vulkan loader | Apache 2.0 | `.../Frameworks/libvulkan.1.dylib` |'
     echo '| MoltenVK | Apache 2.0 | `.../Frameworks/libMoltenVK.dylib`, the Vulkan driver over Metal |'
@@ -232,6 +254,7 @@ echo "==> THIRD_PARTY.md"
     echo '| o1heap | MIT | compiled in |'
     echo '| SIMDe | MIT | compiled in |'
     echo '| miniz | public domain / unlicense | compiled in |'
+    echo '| Xenia (Ben Vanik) | BSD 3-Clause | the packed-mip layout rule in the renderer follows its `GetPackedMipOffset`; licence in `Contents/Resources/licenses/LICENSE.XENIA` in the app |'
     echo '| XenonLive client library (libxlive) | see the XenonLive repository | compiled in |'
     echo '| curl (libcurl) | curl licence | the copy macOS ships (`/usr/lib/libcurl.4.dylib`) |'
     echo
@@ -259,6 +282,16 @@ echo "==> THIRD_PARTY.md"
 [ -f "$SDL2PFX/share/licenses/SDL2/LICENSE.txt" ] && cp "$SDL2PFX/share/licenses/SDL2/LICENSE.txt" "$RES/licenses/LICENSE.SDL2"
 [ -f "$ROOT/tools/licenses/LICENSE.DXC.txt" ] && cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$RES/licenses/LICENSE.DXC"
 
+cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$RES/licenses/LICENSE.XENIA"
+cp "$ROOT/runtime/thirdparty/miniz/LICENSE" "$RES/licenses/LICENSE.miniz"
+# MoltenVK and the Vulkan loader have the same licence, and its text must go with them.
+MVK_LICENSE=$(dirname "$(readlink -f "$BREW/lib/libMoltenVK.dylib")")/../LICENSE
+[ -f "$MVK_LICENSE" ] || fail "no licence beside MoltenVK ($MVK_LICENSE)"
+cp "$MVK_LICENSE" "$RES/licenses/LICENSE.MoltenVK-and-Vulkan-Loader"
+for f in ffmpeg SDL2 DXC; do
+    [ -f "$RES/licenses/LICENSE.$f" ] || fail "no licence text for $f in the app"
+done
+
 echo "==> ad-hoc signing (after every edit to the binaries)"
 for f in "$LIB"/*.dylib; do codesign --force --sign - --timestamp=none "$f"; done
 codesign --force --sign - --timestamp=none "$APP"
@@ -275,7 +308,8 @@ rm -f "$ZIP"
 # exactly as Finder's own "Compress" does.
 (cd "$OUT" && ditto -c -k --sequesterRsrc --keepParent "$NAME" "$ZIP")
 printf '    %s  %s MB\n' "$(basename "$ZIP")" "$(( $(stat -f%z "$ZIP") / 1048576 ))"
-shasum -a 256 "$ZIP" | sed 's/^/    sha256 /'
+(cd "$OUT" && shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256")
+sed 's/^/    sha256 /' "$ZIP.sha256"
 
 if [ -n "$KEEP" ]; then
     rm -rf "$STAGE/assets" && mv "$KEEP" "$STAGE/assets"

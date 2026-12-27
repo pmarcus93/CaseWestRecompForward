@@ -70,6 +70,7 @@ static int (*const __llvm_profile_write_file)(void) = nullptr;
 #include "host/bug_report.h"
 #include "host/log_file.h"
 #include "host/overlay_gen.h"
+#include "host/project_version.h"
 #include "host/stfs_extract.h"
 #include "host/settings.h"
 #include "host/window.h"
@@ -197,6 +198,7 @@ int RunSmoke()
 bool RunDiag()
 {
     const char* T = "[diag]";
+    fprintf(stderr, "%s %s %s (%s)\n", T, ProjectName(), ProjectVersion(), ProjectBuild());
     fprintf(stderr, "%s cw_runtime --diag (built %s %s, %s)\n", T, __DATE__, __TIME__,
 #if defined(__clang__)
             "clang " __clang_version__
@@ -358,6 +360,30 @@ static void ReportOptionFlags()
     g_optionFlagReport.clear();
 }
 
+#if defined(__APPLE__)
+// A BUNDLE USES ONLY ITS OWN DRIVER (Case Zero 0e3eb6a). The Vulkan loader also reads the
+// system's driver directories, and Finder starts an app without XDG_DATA_DIRS, which adds
+// Homebrew's. There Mesa installs KosmicKrisp and llvmpipe, and Homebrew has a MoltenVK of
+// its own, which then loads beside the bundled one. The bundle ships the MoltenVK it was
+// tested with, so the loader gets that manifest alone. A build outside a bundle has no such
+// manifest and keeps the loader's own search. VK_DRIVER_FILES or VK_ICD_FILENAMES in the
+// environment wins. Call it before anything loads Vulkan.
+static void UseBundledVulkanDriver()
+{
+    const std::filesystem::path icd =
+        HostPaths::ShippedDir() / "vulkan" / "icd.d" / "MoltenVK_icd.json";
+    std::error_code ec;
+    if (getenv("VK_DRIVER_FILES") || getenv("VK_ICD_FILENAMES"))
+        fprintf(stderr, "[host] Vulkan driver list from the environment\n");
+    else if (std::filesystem::exists(icd, ec))
+    {
+        setenv("VK_DRIVER_FILES", icd.c_str(), /*overwrite=*/0);
+        fprintf(stderr, "[host] Vulkan driver: the bundled MoltenVK only (%s; set "
+                        "VK_DRIVER_FILES to override)\n", icd.c_str());
+    }
+}
+#endif
+
 int main(int argc, char** argv)
 {
     ConsumeOptionFlags(argc, argv);
@@ -480,6 +506,9 @@ int main(int argc, char** argv)
     if (argc > 1 && strcmp(argv[1], "--diag") == 0)
     {
         LogFile::Begin(HostPaths::Root(), "cw_diag.txt");
+#if defined(__APPLE__)
+        UseBundledVulkanDriver(); // so it reports the driver a run would use
+#endif
         const bool ok = RunDiag();
         LogFile::End();
         return ok ? 0 : 1;
@@ -489,6 +518,7 @@ int main(int argc, char** argv)
     // the data root — the bundle directory, or beside the .AppImage — rotated once.
     // A player who double-clicked has no console; this is what they attach instead.
     LogFile::Begin(HostPaths::Root(), "cw_runtime.log");
+    fprintf(stderr, "[version] %s %s (%s)\n", ProjectName(), ProjectVersion(), ProjectBuild());
     ReportOptionFlags();
 
     // Where everything is, decided once and printed once. It used to be
@@ -560,6 +590,7 @@ int main(int argc, char** argv)
         fprintf(stderr, "[host] MoltenVK encodes submits on its own queue "
                         "(CW_MVK_SYNC_SUBMIT=1 is the control)\n");
     }
+    UseBundledVulkanDriver();
 #endif
 
     const std::string xexDefault = HostPaths::GameXex().string();
@@ -913,7 +944,7 @@ int main(int argc, char** argv)
     // never blocks, so this costs the boot nothing whether or not the player
     // has an account or a network.
     CwXlive_Start(XexTitleId());
-    // The bug-report capture (F8/F9 -> the launcher's Issues tab): after the account,
+    // The bug-report capture (F8/F9): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.
     BugReport_Init();
 

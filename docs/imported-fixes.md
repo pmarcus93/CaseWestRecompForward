@@ -2871,7 +2871,7 @@ Power Mode.
 
 **Owed:** a full play session with movies without a tripwire, frame rate without the cap, Windows and Linux.
 
-## §XX: One barrier pair for a batch of texture uploads (Case Zero #59: `ade64d4`, `2ba0521`), 2026-12-27
+## §47: One barrier pair for a batch of texture uploads (Case Zero #59: `ade64d4`, `2ba0521`), 2026-12-27
 
 | | |
 |---|---|
@@ -2905,7 +2905,7 @@ ran 11,680 jobs under the thread, address and undefined behaviour sanitizers wit
 **Owed:** a run under the validation layer with synchronization checks, a loading screen on both sides, Windows and
 Linux.
 
-## §YY: The game's sound stays out of a DualSense on Windows (Case Zero #53: `e66cdbc`), 2026-12-27
+## §48: The game's sound stays out of a DualSense on Windows (Case Zero #53: `e66cdbc`), 2026-12-27
 
 **Not built and not run on Windows.** The Windows calls are Case Zero's and were tested there.
 
@@ -2932,7 +2932,7 @@ output, kept it when SDL did not know a name, and went back to the default. The 
 
 **Owed:** a Windows build, then a DualSense on USB, connected before the start and during play, on both sides.
 
-## §ZZ: A question to the audio thread is answered at once (Case Zero #57: `2427551`, `e67f697`), 2026-12-27
+## §49: A question to the audio thread is answered at once (Case Zero #57: `2427551`, `e67f697`), 2026-12-27
 
 | | |
 |---|---|
@@ -2970,7 +2970,7 @@ faults put in on purpose.
 
 **Owed:** the game itself, on both sides, then a play session with sound, Windows and Linux.
 
-## §WW: The log names the heap that runs out (Case Zero: `5e6fa84`, `34ff589`), 2026-12-27
+## §50: The log names the heap that runs out (Case Zero: `5e6fa84`, `34ff589`), 2026-12-27
 
 | | |
 |---|---|
@@ -3016,3 +3016,85 @@ right line, 1,193,777 failed, and exactly 1,193,776 were given.
 **Owed:** the game itself. A play session with `CW_HEAP_WATCH=1` through the largest areas, to see how low the
 "Streaming world heap" gets. Case Zero found 1.3 MB of its heap free after loading the street of Case 0-2, and
 made it 8 MB larger for that reason. Case West's is not measured and not changed.
+
+## §51: The Mac app uses only its own graphics driver (Case Zero #5, #30: `0e3eb6a`, `c718e08`, `1a3920a`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `0e3eb6a` (the app's own driver), `c718e08` (the pick by driver id), `1a3920a` (the message) |
+| **Change** | The app gives the Vulkan loader its own MoltenVK and nothing else. Where several drivers are listed, the renderer takes MoltenVK whatever the order. When graphics fail, the message has advice for a Mac |
+| **Files** | `runtime/main.cpp`, `runtime/gpu/vk_bringup.h` (new), `runtime/gpu/vk_renderer.cpp`, `runtime/host/window.cpp`, `tools/vk_bringup_test.cpp` (new) |
+| **Control** | `VK_DRIVER_FILES` or `VK_ICD_FILENAMES` in the environment wins over the app's own. A build outside an app has no manifest and uses what the loader finds, which is Homebrew's |
+
+**None of this was here before.** Finder starts an app without `XDG_DATA_DIRS`, and the loader then also reads
+Homebrew's folders. With Mesa installed, KosmicKrisp is listed first. It does not have
+`VK_KHR_portability_subset`, which the renderer enables on every Mac.
+
+**What differs from Case Zero:** the pick is one function, used by the renderer and by `--diag`. `--diag` also sets
+the app's own driver first, so it reports what a run would use.
+
+**Found here: no start without the validation layer.** With `CW_VK_SYNC_VALIDATION=1` and no layer installed, the
+first request failed with `VK_ERROR_LAYER_NOT_PRESENT`. The second left the layer out but still asked for
+`VK_EXT_validation_features`, which only the layer provides, so it failed with `VK_ERROR_EXTENSION_NOT_PRESENT` and
+the game stopped at an error box. The old code dropped `VK_EXT_debug_utils` only when it was last in the list, and with
+synchronization checks it was not. Each try now builds its list from the start, and the log says what is on. With
+`CW_VK_VALIDATION=1` alone the old retry was accepted by the loader. That run could still end in the same error code
+from `vkCreateDevice`, when KosmicKrisp was the first device. Case Zero has the same code.
+
+Homebrew's layer needs two variables on a Mac: `VK_LAYER_PATH=/opt/homebrew/share/vulkan/explicit_layer.d` and
+`DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`. Without the second its manifest is found and its library is not, which
+the loader reports as a missing layer.
+
+**Checked** on an M4 Pro with Homebrew's MoltenVK 1.4.2 and Mesa 26.3.2, with `--diag` and `XDG_DATA_DIRS` unset:
+
+| | devices listed | libraries loaded from Homebrew |
+|---|---|---|
+| the app | 1, its own MoltenVK | 0 |
+| control: the app without its manifest | 3, MoltenVK last and picked | 15, among them Homebrew's MoltenVK and Mesa |
+| a developer build | 3, MoltenVK last and picked | not counted |
+
+`vk_bringup_test` passes. It shows that the real loader refuses the old request (-7) and accepts the new one.
+
+**In the game** (the packaged app, 30 fps cap): it reaches the title screen at a steady 30 fps on its own MoltenVK, with
+no library from Homebrew. With `CW_VK_SYNC_VALIDATION=1` and no layer, it says so and starts. With no driver, the
+error box shows the advice for a Mac. A developer build loads 32 libraries from Homebrew in the same check.
+
+**Owed:** a start of the app from Finder. Windows and Linux are not built.
+
+## §52: The Mac release build, and one version number (Case Zero `42f46e6`, `af915de`, `e96b512`, `d3bbd98`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `42f46e6` (the version and the bug report's text), `af915de` (names and the release check), `e96b512` (macOS 15), `d3bbd98` (Xenia's licence), in their state at `90dcf92` |
+| **Change** | `VERSION` holds the release number, `1.5.0-alpha.1`, and the launcher, the log, `--diag`, the bug report and the Mac packager read it. One script builds everything in the app for macOS 15 and packages it as `CaseWestRecompForward-macos-arm64.zip` |
+| **Files** | `VERSION`, `runtime/project_version.cmake`, `runtime/host/project_version.*`, `tools/project_version.sh` and its test, `tools/release_build_macos.sh`, `tools/release_package_macos.sh`, `tools/release_check.sh`, `tools/release/README.md`, `tools/licenses/` |
+| **Control** | `CW_MACOS_MIN` sets the oldest macOS. `-DCW_GAME_VERSION` still sets the build string |
+
+**What differs from Case Zero:**
+
+- A version may end in `-alpha.N`, `-beta.N` or `-rc.N`. Apple's two version keys get 1.5.0. There is no Windows version
+  resource here or in Case Zero, so nothing else needs numbers only.
+- The launcher leaves out the word FORWARD when the number needs the room. `settings_menu_test` found that the two did
+  not fit.
+- The Vulkan sources are tarballs with a checksum, not clones of a tag.
+- The app also carries the licences of MoltenVK, the Vulkan loader and miniz, and the packager stops when one is missing.
+- Left out: RecompLauncher, the changelog in the package, publishing, and everything for iPad and MetalFX.
+
+**Already here:** `tools/build_sdl2.sh` is the same as Case Zero's. It is for Linux. The Mac script builds SDL2 itself.
+
+**Not changed:** the executable `cw_runtime`, the save and settings folders, and the names of the Windows and Linux
+packages.
+
+**Nothing in the app names the builder's folders.** The compiler, ffmpeg and the Vulkan loader each wrote the build
+folder into their output, account name included, and the loader would also have looked for settings there. The build
+script removes them. The packager refuses an app that has any, shown with the build from before.
+
+**Checked:** `project_version_test.sh` gives the build's reader and the scripts' reader the same 15 good and bad versions.
+The sources of the Vulkan loader were compared with Khronos's tag, commit included. SDL2, ffmpeg, the loader and the
+runtime are built for macOS 15.0; the prebuilt DXC says 15.0 and MoltenVK 12.0. The packager refused Homebrew's loader,
+which is built for 27.0. The package has no library path outside the app and the system, a valid ad-hoc signature,
+passes `--smoke`, runs, and is 26 MB. It holds no game files. As before, it has the translated program, `prewarm.keys`
+and `vs_recipes.bin`.
+
+**Owed:** a start on a Mac with macOS 15, a first install from the package, `CHANGELOG.md` and the release notes that
+`release_check.sh` asks for, and the Forward names in the Windows and Linux packages.
