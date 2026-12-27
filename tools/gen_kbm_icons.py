@@ -485,6 +485,36 @@ def patch_camera_layout():
           f"-> x_button_ig/LBbutton_ig/RBbutton_ig, both Chuck+Frank bars)")
 
 
+def draw_glyph(args, base, spec, hdr, texels, previews):
+    """One glyph's finished texels, drawn from scratch."""
+    w, h = (128, 128) if len(texels) == 16384 else (64, 64)
+    uw, uh = struct.unpack(">HH", hdr[4:8])
+    # THE WIDGET SAMPLES ONLY THE USED-EXTENT REGION of the canvas — the
+    # first build drew chips at extent x2 and the operator's F9 showed
+    # exactly the top-left quarter of one. Art fits INSIDE (uw, uh).
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    aw = min(w, max(8, int(uw * 0.96)))
+    ah = min(h, max(8, int(uh * 0.96)))
+    if spec[0] == "key":
+        text = spec[1]
+        chip = draw_key_chip((aw, ah), text)
+    elif spec[0] == "mouse":
+        chip = draw_mouse_chip((aw, ah), spec[1])
+    elif spec[0] == "blank":  # renders as nothing (struggle-prompt center)
+        chip = Image.new("RGBA", (aw, ah), (0, 0, 0, 0))
+    else:
+        chip = draw_wasd_chip((aw, ah))
+    canvas.alpha_composite(chip, (1, 1))
+    if args.preview:
+        previews.append((base, canvas.copy()))
+    art = encode_dxt5_tiled(canvas, len(texels) // 16)
+    if args.export_chips:
+        cdir = Path(args.export_chips)
+        cdir.mkdir(parents=True, exist_ok=True)
+        (cdir / f"{base}.dxt").write_bytes(art)
+    return art
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", metavar="DIR", help="also write chip PNGs here")
@@ -495,7 +525,14 @@ def main():
                     "the release artifact so a player's first run can compose "
                     "them into their own bank without Python or PIL "
                     "(runtime/host/overlay_gen.cpp)")
+    ap.add_argument("--chips", metavar="DIR",
+                    help="take the finished art from DIR (tools/release/kbm_chips) "
+                    "instead of drawing it. Drawing needs one Linux font, and its "
+                    "pixels change with the FreeType version, so a reference for the "
+                    "release gate is made with this")
     args = ap.parse_args()
+    if args.chips and (args.preview or args.export_chips):
+        ap.error("--chips draws nothing, so there is nothing to preview or export")
 
     data = SRC.read_bytes()
     count, entries = parse_bank(data)
@@ -532,32 +569,16 @@ def main():
             print(f"GATE FAILED: {e['name']} is not the 05 01 01 E6 texture "
                   f"record this tool understands", file=sys.stderr)
             sys.exit(1)
-        w, h = (128, 128) if len(texels) == 16384 else (64, 64)
-        uw, uh = struct.unpack(">HH", hdr[4:8])
-        # THE WIDGET SAMPLES ONLY THE USED-EXTENT REGION of the canvas — the
-        # first build drew chips at extent x2 and the operator's F9 showed
-        # exactly the top-left quarter of one. Art fits INSIDE (uw, uh).
-        canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        aw = min(w, max(8, int(uw * 0.96)))
-        ah = min(h, max(8, int(uh * 0.96)))
-        if spec[0] == "key":
-            text = spec[1]
-            chip = draw_key_chip((aw, ah), text)
-        elif spec[0] == "mouse":
-            chip = draw_mouse_chip((aw, ah), spec[1])
-        elif spec[0] == "blank":  # renders as nothing (struggle-prompt center)
-            chip = Image.new("RGBA", (aw, ah), (0, 0, 0, 0))
+        if args.chips:
+            art = (Path(args.chips) / f"{base}.dxt").read_bytes()
+            if len(art) != len(texels):
+                print(f"GATE FAILED: {base}.dxt is {len(art)} bytes, the record "
+                      f"holds {len(texels)}", file=sys.stderr)
+                sys.exit(1)
+            raw = hdr + art
         else:
-            chip = draw_wasd_chip((aw, ah))
-        canvas.alpha_composite(chip, (1, 1))
-        if args.preview:
-            previews.append((base, canvas.copy()))
-        raw = hdr + encode_dxt5_tiled(canvas, len(texels) // 16)
+            raw = hdr + draw_glyph(args, base, spec, hdr, texels, previews)
         swap_entries.append((base, hdr[:16], texels, raw[48:]))
-        if args.export_chips:
-            cdir = Path(args.export_chips)
-            cdir.mkdir(parents=True, exist_ok=True)
-            (cdir / f"{base}.dxt").write_bytes(raw[48:])
         if base in RUNTIME_ONLY:
             continue        # see RUNTIME_ONLY: the bank keeps the stock art so
                             # the scanner can tell this glyph from its twin
