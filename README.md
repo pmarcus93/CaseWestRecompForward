@@ -119,8 +119,9 @@ open `cw_runtime`.
 
 ### 3. Install the game and play
 
-1. Drag your game package onto the launcher window. You can also copy it into `assets/package`
-   yourself before you open the game.
+1. In the launcher, choose **INSTALL THE GAME** and pick your game package, or drag it onto the
+   window. The folder it is in works too, except in the file window on Windows and Linux. You can
+   also copy it into `assets/package` yourself before you open the game.
 2. When the launcher says the game is installed, select **PLAY** and press Enter.
 
 The first start takes a little longer, while the game is unpacked and prepared.

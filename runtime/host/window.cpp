@@ -156,6 +156,7 @@ bool Host_ProgressBegin(const char*) { return false; }
 void Host_ProgressUpdate(const char*, float) {}
 void Host_ProgressEnd() {}
 bool Host_RunLauncher(const std::string&) { return true; }
+void Host_ShowBootFailure(const std::string&) {}
 void Host_DiagVideo()
 {
     fprintf(stderr, "[diag] sdl: built with -DCW_WINDOW=OFF — no SDL in this binary\n");
@@ -223,6 +224,8 @@ CzPadLayout Host_PadLayout()
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "first_run.h"
+#include "file_picker.h"
+#include "package_install.h"
 #include "stfs_extract.h"
 #include "display_refresh.h"
 #include "refresh_caps.h"
@@ -1303,7 +1306,7 @@ HostPadState ReadKeyboard()
             BugReport_Request("F9", 1);
         }
         f9WasDown = f9Down;
-        // F6: the frame pacing graph (host/pacing_graph.h).
+        // F6: the performance panel (host/pacing_graph.h).
         const bool f6Down = keys[SDL_SCANCODE_F6] != 0;
         if (f6Down && !f6WasDown)
             PacingGraph::Toggle();
@@ -2037,6 +2040,12 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
     return m;
 }
 
+uint32_t LauncherTestDrop()
+{
+    static const uint32_t type = SDL_RegisterEvents(1);
+    return type;
+}
+
 // One CW_LAUNCHER_PAD_TEST input, pushed as the events its device would send. A press
 // carries its release, and a stick its return to centre.
 bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
@@ -2090,8 +2099,10 @@ bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
     }
     if (in.rfind("DROP:", 0) == 0)
     {
-        e.type = SDL_DROPFILE;
-        e.drop.file = SDL_strdup(in.c_str() + 5);
+        // Not pushed as SDL_DROPFILE: sdl2-compat (2.32.76, Homebrew's sdl2) crashes on one it
+        // did not make itself. The launcher's loop turns this into the event.
+        e.type = LauncherTestDrop();
+        e.user.data1 = SDL_strdup(in.c_str() + 5);
         return SDL_PushEvent(&e) >= 0;
     }
     const bool click = sscanf(in.c_str(), "CLICK:%d:%d", &x, &y) == 2;
@@ -2115,6 +2126,24 @@ bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
 }
 } // namespace
 
+static bool RealDisplay()
+{
+    const char* drv = SDL_GetCurrentVideoDriver();
+    return drv && strcmp(drv, "dummy") != 0 && strcmp(drv, "offscreen") != 0;
+}
+
+void Host_ShowBootFailure(const std::string& why)
+{
+    if (getenv("CW_NO_WINDOW") || !RealDisplay())
+        return;
+    std::string msg = why;
+    if (const std::string log = HostPaths::Utf8(LogFile::Path()); !log.empty())
+        msg += "\n\nLog: " + log;
+    fprintf(stderr, "[launcher] boot failure dialog shown\n");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dead Rising 2: Case West could not start",
+                             msg.c_str(), nullptr);
+}
+
 bool Host_RunLauncher(const std::string& xexPath)
 {
     if (getenv("CW_NO_WINDOW"))
@@ -2133,11 +2162,10 @@ bool Host_RunLauncher(const std::string& xexPath)
     // the clean-container gate's first-run refusal step before this check existed:
     // the header's "must never take a gate run hostage" promise needs all THREE
     // guards, not two.
-    if (const char* drv = SDL_GetCurrentVideoDriver();
-        drv && (strcmp(drv, "dummy") == 0 || strcmp(drv, "offscreen") == 0))
+    if (!RealDisplay())
     {
         fprintf(stderr, "[launcher] SDL video driver is '%s' (no real display) — "
-                        "continuing without the launcher\n", drv);
+                        "continuing without the launcher\n", SDL_GetCurrentVideoDriver());
         return true;
     }
     const float opened = SmallWindowScale(0, SettingsMenu::kLauncherW,   // opens on display 0
@@ -2185,8 +2213,8 @@ bool Host_RunLauncher(const std::string& xexPath)
     // nobody here can prove works. CW_LAUNCHER_PAD_TEST is a comma list of inputs — DOWN UP
     // LEFT RIGHT A B X Y LB RB START, LSDOWN/LSUP/LSLEFT/LSRIGHT for the left stick, and
     // MOVE:x:y / CLICK:x:y / WHEEL:n for the mouse, in the 720x496 layout's pixels, and
-    // DROP:path for a dropped file — pushed as real SDL events, one per loop turn, with the
-    // selected row and its value printed after each. It exercises the SAME event cases a
+    // DROP:path for a dropped file or folder — pushed as real SDL events, one per loop turn,
+    // with the selected row and its value printed after each. It exercises the SAME event cases a
     // physical device delivers, so a mapping that is wrong here is wrong on a Deck. It never
     // fires unless the variable is set, and it ends with the launcher still waiting for a
     // human.
@@ -2240,10 +2268,10 @@ bool Host_RunLauncher(const std::string& xexPath)
     uint32_t looked = 0;                    // when the screen was last asked about
     float lastScale = 0.0f;                 // and how big a window it wants
     std::string lastSaid;
-    bool play = false, quit = false;
+    bool play = false, quit = false, browse = false;
 
-    // Progress goes into the big box of this same window, 30 times a second at most: a
-    // present can wait for a refresh.
+    // Progress goes into the big box of this same window, 30 times a second at most: the
+    // copy reports every 4 MB and a present can wait for a refresh.
     uint32_t drawn = 0;
     auto drawProgress = [&](const std::string& line, float f) {
         SDL_PumpEvents();
@@ -2264,50 +2292,87 @@ bool Host_RunLauncher(const std::string& xexPath)
         PaintLauncher(win, ren, SettingsMenu::DrawLauncher(machine, cur, busy));
     };
     auto failed = [&](UiStr title, const std::string& line, const std::string& line2) {
-        // The box holds 54 characters a line; an error from the system can be longer.
+        // The box holds 54 characters a line; an error from the system can be longer. The
+        // detail in brackets goes first, and the log keeps it all.
         problem.kind = SettingsMenu::LauncherBox::Problem;
         problem.title = UiText(title);
-        problem.line = line.substr(0, 54);
+        problem.line = (line.size() > 54 ? line.substr(0, line.find(" (")) : line).substr(0, 54);
         problem.line2 = line2.substr(0, 54);
         fprintf(stderr, "[launcher] %s: %s %s\n", problem.title.c_str(), line.c_str(),
                 line2.c_str());
     };
-    // A dropped package file. It is copied into assets/package first (the layout's
-    // contract: your package, kept, so the game can always be re-extracted).
+    // A file or a folder, dropped or browsed to.
     auto install = [&](const std::filesystem::path& given) {
-        // Identity first, size second — the same two questions first_run asks.
-        char magic[5] = {};
-        std::ifstream(given, std::ios::binary).read(magic, 4);
-        const std::string m = magic;
-        if (m != "LIVE" && m != "CON " && m != "PIRS")
-            return failed(UiStr::NotAPackage, UiText(UiStr::InstallHow), "");
-        drawProgress(UiText(UiStr::CopyingPackage), 0.0f);
-        std::error_code ec;
-        const auto dir = HostPaths::Package() / "dropped";
-        std::filesystem::create_directories(dir, ec);
-        const auto kept = dir / given.filename();
-        std::filesystem::copy_file(given, kept,
-                                   std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec)
-            return failed(UiStr::CouldNotCopy, ec.message(), UiText(UiStr::InstallSize));
-        std::string err;
-        const bool ok = StfsExtract::Extract(kept, HostPaths::Game(), err,
-            [&](uint64_t done, uint64_t total) {
+        drawProgress("", 0.0f);
+        std::string detail;
+        const auto result = PackageInstall::Install(given, HostPaths::Package(),
+            HostPaths::Game(), detail, [&](bool copying, uint64_t done, uint64_t total) {
                 char l[64];
-                snprintf(l, sizeof l, UiText(UiStr::Unpacking), unsigned(done >> 20),
-                         unsigned(total >> 20));
+                snprintf(l, sizeof l, UiText(copying ? UiStr::Copying : UiStr::Unpacking),
+                         unsigned(done >> 20), unsigned(total >> 20));
                 drawProgress(l, total ? float(double(done) / double(total)) : 1.f);
             });
         installed = gameReady();
-        if (!ok)
-            return failed(UiStr::InstallFailed, err, "");
-        problem.kind = SettingsMenu::LauncherBox::Install;
-        fprintf(stderr, "[launcher] installed\n");
+        switch (result)
+        {
+        case PackageInstall::Problem::None:
+            problem.kind = SettingsMenu::LauncherBox::Install;
+            fprintf(stderr, "[launcher] installed\n");
+            // The rest of a drop of several files at once: the game was in there, so the
+            // others are not worth an error over it.
+            for (SDL_Event e; SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_DROPFILE,
+                                             SDL_DROPFILE) > 0;)
+                SDL_free(e.drop.file);
+            break;
+        case PackageInstall::Problem::Unreadable:
+            failed(UiStr::CouldNotRead, detail, "");
+            break;
+        case PackageInstall::Problem::NotAPackage:
+            failed(UiStr::NotAPackage, UiText(UiStr::RightPackage), "");
+            break;
+        case PackageInstall::Problem::OtherGame:
+            failed(UiStr::OtherGame, UiText(UiStr::RightPackage), "");
+            break;
+        case PackageInstall::Problem::NotInFolder:
+            failed(UiStr::NotInFolder, UiText(UiStr::RightPackage), "");
+            break;
+        case PackageInstall::Problem::CouldNotCopy:
+            failed(UiStr::CouldNotCopy, detail, UiText(UiStr::InstallSize));
+            break;
+        case PackageInstall::Problem::InstallFailed:
+            failed(UiStr::InstallFailed, detail, "");
+            break;
+        }
+    };
+    auto pickAndInstall = [&] {
+        void* owner = nullptr;
+#if defined(_WIN32)
+        SDL_SysWMinfo wm;
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(win, &wm))
+            owner = wm.info.win.window;
+#endif
+        std::filesystem::path picked;
+        const auto answer = FilePicker::Open(owner, [&] {
+            PaintLauncher(win, ren, picture);
+            SDL_PumpEvents();
+        }, picked);
+        // Whatever was pressed meanwhile was meant for the other window.
+        SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
+        SDL_FlushEvents(SDL_MOUSEMOTION, SDL_MOUSEWHEEL);
+        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
+        keyHeld = padHeld = stickHeld = 0;
+        if (answer == FilePicker::Answer::Picked)
+            install(picked);
+        else if (answer == FilePicker::Answer::NoPicker)
+            failed(UiStr::NoPicker, UiText(UiStr::DropInstead), "");
     };
     auto act = [&](const SettingsMenu::Outcome& o) {
         if (o.close)
             quit = true;
-        if (o.primary && installed && problem.kind == SettingsMenu::LauncherBox::Install)
+        if (o.primary && !installed)
+            browse = true;
+        else if (o.primary && problem.kind == SettingsMenu::LauncherBox::Install)
             play = true;
         // An error has been read once another button is pressed: back to PLAY, or to how to
         // install when there is no game yet.
@@ -2399,6 +2464,12 @@ bool Host_RunLauncher(const std::string& xexPath)
             const uint32_t stickWas = stickHeld;
             bool idle = false;
             SettingsMenu::Action a;
+            if (testing && e.type == LauncherTestDrop())
+            {
+                char* const file = static_cast<char*>(e.user.data1);
+                e.type = SDL_DROPFILE;
+                e.drop.file = file;
+            }
             switch (e.type)
             {
             case SDL_QUIT:
@@ -2407,6 +2478,9 @@ bool Host_RunLauncher(const std::string& xexPath)
             case SDL_DROPFILE:
             {
                 const std::filesystem::path dropped = FromUtf8(e.drop.file);
+                // Logged on arrival: a drop that the system never delivered is otherwise the
+                // same silence as one that was ignored.
+                fprintf(stderr, "[launcher] dropped: %s\n", e.drop.file);
                 SDL_free(e.drop.file);
                 install(dropped);
                 break;
@@ -2523,6 +2597,9 @@ bool Host_RunLauncher(const std::string& xexPath)
                 padPlayed = (padHeld & bit) != 0;
                 act(SettingsMenu::Press(bit, machine, cur));
             }
+        if (browse && !quit)
+            pickAndInstall();
+        browse = false;
     }
 
     if (play)
@@ -3079,7 +3156,7 @@ void Host_ShowRendererFailure(const char* why)
                : std::string("What failed: see the [vk] lines in the log.\n\n");
     msg += "The usual fix is the newest graphics driver from AMD, Intel or NVIDIA's own "
            "website (not Windows Update). On a laptop with two GPUs, update both.\n\n";
-    const std::string log = LogFile::Path().string();
+    const std::string log = HostPaths::Utf8(LogFile::Path());
     if (!log.empty())
         msg += "Log: " + log + "\n";
     msg += "Please attach that log to a bug report.";
@@ -3369,6 +3446,9 @@ void Host_WindowRun()
                 case SDL_MOUSEBUTTONDOWN:
                 case SDL_MOUSEBUTTONUP:
                 {
+                    if (g_inputTrace)
+                        fprintf(stderr, "[input] mouse button %d %s\n", int(e.button.button),
+                                e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up");
                     if (CwOverlay_Open())
                         break;
                     if (Settings_OverlayVisible())
@@ -3408,9 +3488,17 @@ void Host_WindowRun()
                     NativeKbm_MouseWheel(e.wheel.y);
                     break;
                 case SDL_KEYUP:
+                    if (g_inputTrace)
+                        fprintf(stderr, "[input] key %s up\n",
+                                SDL_GetScancodeName(e.key.keysym.scancode));
                     NativeKbmKeyEvent(e.key, false);
                     break;
                 case SDL_KEYDOWN:
+                    // Named by device, because the merged pad line cannot say where a press
+                    // came from: a pad can also arrive as keys.
+                    if (g_inputTrace && !e.key.repeat)
+                        fprintf(stderr, "[input] key %s down\n",
+                                SDL_GetScancodeName(e.key.keysym.scancode));
                     NativeKbmKeyEvent(e.key, true);
                     if (!e.key.repeat)
                     {

@@ -42,8 +42,8 @@ default profile keeps the folder you already have.
 
 1. Run the game — `cw_runtime.exe` on Windows, `./cw_runtime` on Linux. The
    **launcher** opens: pick your display mode, resolution and
-   other settings, and **drag your XBLA package file onto the window** to install the
-   game (putting it in `assets/package/` by hand works too).
+   other settings, and choose **INSTALL THE GAME** to pick your XBLA package file, or
+   **drag it onto the window** (putting it in `assets/package/` by hand works too).
 2. Press PLAY.
 3. The first run sets everything up, once, with progress shown as it goes:
    * unpacks the package (~1.2 GB in, ~1.2 GB out),

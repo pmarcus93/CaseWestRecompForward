@@ -19,6 +19,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string>
 #include <thread>
 
 #include "../kernel/kobject.h"
@@ -121,6 +122,9 @@ struct GuestThread
     // The guest tid a name was bound to, or 0 — so a binding made by identity
     // (cpu/fence_wait.cpp's Draw Thread) can exclude a thread already named.
     static uint32_t ThreadIdOfName(const char* name);
+    // The name bound to the calling thread (by identity for "Main Thread" and "Draw Thread",
+    // which this title never names), or its guest id in hex.
+    static std::string NameOfThisThread();
 
     // CPU seconds consumed so far by the guest thread the title named `name` ("Main
     // Thread", "Draw Thread"), or a negative number if no thread of that name has been

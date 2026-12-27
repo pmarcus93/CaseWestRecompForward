@@ -145,7 +145,7 @@ def run_once(args, run_dir, extra_env):
         "CW_PACING_LOG": str(pacing_path),
     })
     if args.settings:
-        # There is no CW_SETTINGS_FILE in this port: settings live beside the saves.
+        # A save folder of the run's own, so the player's saves stay out of it too.
         save = run_dir / "save"
         save.mkdir(exist_ok=True)
         (save / "cw_settings.txt").write_text(Path(args.settings).read_text())

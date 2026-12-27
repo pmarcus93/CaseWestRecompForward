@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "perf_stats.h"
+#include "settings.h"
 #include "ui_font.h"
 
 namespace PacingGraph
@@ -18,8 +20,8 @@ namespace PacingGraph
 namespace
 {
 
-// One sample per graph column: the graph area is kLogicalW - 8 wide.
-constexpr int kHistory = kLogicalW - 8;
+// One sample per graph column: the graph area is kPartW - 8 wide.
+constexpr int kHistory = kPartW - 8;
 
 struct Ring
 {
@@ -45,21 +47,32 @@ struct Ring
 
 std::mutex g_mutex;
 Ring g_cpu, g_display;
-std::atomic<bool> g_visible{ getenv("CW_PACING_GRAPH") != nullptr };
+// CW_PACING_GRAPH decides for its run and leaves the saved setting alone: 1 shown, 0 hidden
+// (F6 flips it), -1 = the variable is unset and the setting decides.
+std::atomic<int> g_forced{ getenv("CW_PACING_GRAPH") ? 1 : -1 };
 
 struct Rgb
 {
-    uint8_t r, g, b;
+    uint8_t r, g, b, a = 255;
 };
+
+// The quieter text. Over the game itself, grey on a thin background cannot be read.
+Rgb Dim(uint8_t back)
+{
+    return back == 255 ? Rgb{ 140, 140, 150 } : Rgb{ 195, 195, 205 };
+}
 
 struct Canvas
 {
     uint8_t* px;
     int w, h, scale;
     bool bgra;
+    int ox = 0, oy = 0;   // where the part being drawn starts
     // A logical-unit rectangle, scaled.
     void Fill(int x, int y, int rw, int rh, Rgb c)
     {
+        x += ox;
+        y += oy;
         const int x0 = std::max(0, x * scale), y0 = std::max(0, y * scale);
         const int x1 = std::min(w, (x + rw) * scale), y1 = std::min(h, (y + rh) * scale);
         for (int yy = y0; yy < y1; ++yy)
@@ -71,7 +84,7 @@ struct Canvas
                 p[0] = bgra ? c.b : c.r;
                 p[1] = c.g;
                 p[2] = bgra ? c.r : c.b;
-                p[3] = 255;
+                p[3] = c.a;
             }
         }
     }
@@ -182,22 +195,105 @@ void LogDisplayReset(uint64_t presentId)
 
 bool Visible()
 {
-    return g_visible.load(std::memory_order_relaxed);
+    const int forced = g_forced.load(std::memory_order_relaxed);
+    return forced >= 0 ? forced != 0 : Settings_PerfPanel();
 }
 
 void Toggle()
 {
-    const bool now = !g_visible.load(std::memory_order_relaxed);
-    g_visible.store(now, std::memory_order_relaxed);
-    fprintf(stderr, "[pacing] graph %s (F6)\n", now ? "shown" : "hidden");
+    const bool now = !Visible();
+    if (g_forced.load(std::memory_order_relaxed) >= 0)
+        g_forced.store(now ? 1 : 0, std::memory_order_relaxed);
+    else
+        Settings_SetPerfPanel(now);
+    fprintf(stderr, "[pacing] performance panel %s (F6)\n", now ? "shown" : "hidden");
 }
+
+namespace
+{
+
+// The readings under the graph. The bars are shares of the frame; the longest is coloured,
+// red when that part is busy for nearly the whole frame and so is what holds it back.
+void RenderStats(Canvas& cv, uint8_t back, bool wide)
+{
+    const int pitch = wide ? 12 : 10;   // side by side there is height to share out
+    const Rgb text{ 220, 220, 220 }, dim = Dim(back), track{ 40, 40, 48, back },
+        plain{ 110, 130, 160 }, most{ 240, 190, 70 }, full{ 240, 80, 70 };
+    const PerfStats::Snapshot s = PerfStats::Read();
+    int y = 4;
+    if (!s.ready)
+    {
+        cv.Text(4, y, "MEASURING...", dim);
+        return;
+    }
+    char line[64];
+    const double gpu = s.ms[PerfStats::Gpu];
+    std::string head;
+    // What this machine cannot measure reads N/A, never a number.
+    if (s.cpuPercent >= 0.0)
+        snprintf(line, sizeof line, "CPU %.0f%% OF %d CORES  ", s.cpuPercent, s.cores);
+    else
+        snprintf(line, sizeof line, "CPU N/A  ");
+    head += line;
+    if (gpu >= 0.0)
+        snprintf(line, sizeof line, "GPU %.0f%%  ", std::min(100.0, 100.0 * gpu / s.frameMs));
+    else
+        snprintf(line, sizeof line, "GPU N/A  ");
+    head += line;
+    if (s.memoryMb >= 0.0)
+        snprintf(line, sizeof line, "MEM %.1f GB", s.memoryMb / 1024.0);
+    else
+        snprintf(line, sizeof line, "MEM N/A");
+    head += line;
+    cv.Text(4, y, head.c_str(), text);
+    y += pitch + 1;
+
+    static constexpr const char* kNames[PerfStats::kParts] = { "GAME LOGIC", "GAME DRAWING",
+                                                               "COMMANDS", "RENDERER", "GPU" };
+    const int top = int(std::max_element(s.ms, s.ms + PerfStats::kParts) - s.ms);
+    constexpr int barX = 148, barW = kPartW - barX - 4;
+    for (int i = 0; i < PerfStats::kParts; ++i, y += pitch)
+    {
+        cv.Text(4, y, kNames[i], i == top ? text : dim);
+        cv.Fill(barX, y, barW, 7, track);
+        if (s.ms[i] < 0.0)
+        {
+            cv.Text(88, y, "    N/A", dim);
+            continue;
+        }
+        snprintf(line, sizeof line, "%5.1f MS", s.ms[i]);
+        cv.Text(88, y, line, i == top ? text : dim);
+        const double share = std::min(1.0, s.ms[i] / s.frameMs);
+        cv.Fill(barX, y, int(std::lround(share * barW)), 7,
+                i != top ? plain : share >= 0.9 ? full : most);
+    }
+
+    std::string foot = "HEAT ";
+    for (const char* c = s.heat ? s.heat : "N/A"; *c; ++c)
+        foot += char(*c >= 'a' && *c <= 'z' ? *c - 32 : *c);
+    foot += s.lowPower ? "  LOW POWER ON  " : "  ";
+    // The panel is drawn by the renderer's own thread, so its cost is inside RENDERER.
+    snprintf(line, sizeof line, "THIS PANEL %.1f MS", s.panelMs);
+    foot += line;
+    const bool hot = s.heat && (!strcmp(s.heat, "serious") || !strcmp(s.heat, "critical"));
+    cv.Text(4, y + 1, foot.c_str(), hot || s.lowPower ? full : dim);
+}
+
+}   // namespace
 
 void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info)
 {
     Canvas cv{ px, w, h, scale, bgra };
-    const Rgb bg{ 16, 16, 20 }, grid{ 60, 60, 70 }, text{ 220, 220, 220 },
-        dim{ 140, 140, 150 }, good{ 80, 220, 110 }, bad{ 240, 80, 70 };
-    cv.Fill(0, 0, kLogicalW, kLogicalH, bg);
+    const uint8_t back = uint8_t(info.opacity * 255 / 100);
+    const Rgb bg{ 16, 16, 20, back }, grid{ 60, 60, 70 }, text{ 220, 220, 220 },
+        dim = Dim(back), good{ 80, 220, 110 }, bad{ 240, 80, 70 };
+    cv.Fill(0, 0, LogicalW(info.wide), LogicalH(info.wide), bg);
+    const int graphH = info.wide ? kWideH : kGraphH;
+    (info.wide ? cv.ox : cv.oy) = info.wide ? kPartW : kGraphH;
+    if (info.wide)
+        cv.Fill(0, 4, 1, kWideH - 8, grid);
+    RenderStats(cv, back, info.wide);
+    cv.ox = cv.oy = 0;
 
     // Display samples win whenever they are flowing (seen in the last second).
     std::vector<double> s;
@@ -266,7 +362,8 @@ void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info)
 
     // The plot: y from 0 (bottom) to a ceiling that is a whole number of refreshes, at
     // least four and at least ~2.2x the median, so a hitch stays on the chart.
-    constexpr int gx = 4, gy = 33, gw = kLogicalW - 8, gh = kLogicalH - 37;
+    constexpr int gx = 4, gy = 33, gw = kPartW - 8;
+    const int gh = graphH - 37;
     double topMs = std::max(40.0, med * 2.2);
     int lines = 0;
     if (refreshMs > 0)

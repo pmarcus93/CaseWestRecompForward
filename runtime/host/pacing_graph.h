@@ -1,7 +1,9 @@
-// The real-time frame pacing graph (F6, or CW_PACING_GRAPH=1 to start with it shown):
-// the interval between consecutive frames as the DISPLAY showed them, one bar per frame,
-// over guide lines at 1, 2, 3... display refreshes. Taken from Case Zero
-// (#16, #24).
+// The performance panel (F6, the settings menu's PERFORMANCE PANEL row, or CW_PACING_GRAPH=1
+// to start with it shown): the frame pacing graph, and under it what each part of the
+// machine is doing (host/perf_stats.h). Taken from Case Zero (#16, #24, #37).
+//
+// The graph is the interval between consecutive frames as the DISPLAY showed them, one bar
+// per frame, over guide lines at 1, 2, 3... display refreshes.
 //
 // ON MACOS THESE ARE NOT DISPLAY TIMES. MoltenVK completes present_wait when the GPU has
 // finished, not when the frame is shown (measured in Case Zero, 10-13 ms after the present
@@ -56,18 +58,24 @@ void LogDisplayReset(uint64_t presentId);
 bool Visible();
 void Toggle();
 
-// The panel's logical size; Render draws it at an integer `scale`.
-constexpr int kLogicalW = 300;
-constexpr int kLogicalH = 128;
+// The panel's logical size; Render draws it at an integer `scale`. It has two parts of one
+// width, the graph and the readings: one above the other, or side by side at one height.
+constexpr int kPartW = 300;
+constexpr int kGraphH = 128, kStatsH = 76;   // one above the other
+constexpr int kWideH = 90;                   // side by side
+constexpr int LogicalW(bool wide) { return wide ? 2 * kPartW : kPartW; }
+constexpr int LogicalH(bool wide) { return wide ? kWideH : kGraphH + kStatsH; }
 
 struct Info
 {
     double refreshHz = 0.0;   // the window's display, 0 = unknown
     int capFps = 0;           // the frame cap in force, 0 = OFF
+    bool wide = false;        // side by side
+    int opacity = 100;        // of the background, in percent; everything on it is solid
 };
 
-// Draw the panel into `px` (w*h*4 bytes, opaque, row-major), `bgra` naming the byte order
-// of the image it will be copied into. w, h are kLogicalW*scale, kLogicalH*scale.
+// Draw the panel into `px` (w*h*4 bytes, row-major, straight alpha), `bgra` naming the byte order
+// of the image it will be copied into. w, h are LogicalW, LogicalH times scale.
 void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info);
 
 }   // namespace PacingGraph

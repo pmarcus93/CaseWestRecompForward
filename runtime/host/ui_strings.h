@@ -31,6 +31,10 @@ enum class UiStr
     PadLayout,
     MouseSensitivity,
     Subtitles,
+    PerfPanel,
+    PerfPanelCorner,
+    PerfPanelLayout,
+    PerfPanelOpacity,
     // what each row does, one line
     HelpResolution,
     HelpDisplayMode,
@@ -44,6 +48,10 @@ enum class UiStr
     HelpPadLayout,
     HelpMouseSensitivity,
     HelpSubtitles,
+    HelpPerfPanel,
+    HelpPerfPanelCorner,
+    HelpPerfPanelLayout,
+    HelpPerfPanelOpacity,
     // what each tab holds, shown while the player is on the tabs
     HelpTabDisplay,
     HelpTabGraphics,
@@ -54,6 +62,7 @@ enum class UiStr
     ScreenIs,
     AppliesNextLaunch,
     NoEffectHere,
+    NeedsPerfPanel,
     LockedBy,
     PressToApply,
     PressAgainToQuit,
@@ -73,6 +82,12 @@ enum class UiStr
     RtLow,
     RtMedium,
     RtHigh,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Vertical,
+    Horizontal,
     // tabs, keys and what they do
     TabDisplay,
     TabGraphics,
@@ -96,11 +111,17 @@ enum class UiStr
     InstallHow,
     InstallSize,
     Installing,
-    CopyingPackage,
-    Unpacking,         // printf: "%u OF %u MB"
+    Copying,           // printf: "%u OF %u MB", and the next one too
+    Unpacking,
+    CouldNotRead,
     NotAPackage,
+    OtherGame,
+    NotInFolder,
+    RightPackage,
     CouldNotCopy,
     InstallFailed,
+    NoPicker,
+    DropInstead,
     Count
 };
 

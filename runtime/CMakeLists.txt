@@ -335,6 +335,7 @@ add_executable(cw_runtime
     cpu/guest_thread.cpp
     cpu/crash_report.cpp
     cpu/thread_budget.cpp            # one thread budget for the whole runtime (imported from Case Zero part 55)
+    cpu/thread_counters.cpp          # CW_THREAD_COUNTERS: instructions, clock and core type per thread
     cpu/pc_options_cw.cpp            # the Visuals panel's guest-side half (Case Zero part 60, default path only)
     cpu/fe_probe.cpp                 # frontend cFEMeter widget probe (findings 35-39)
     cpu/gap_probe.cpp                # counts calls into the 7 functions with untranslated instructions
@@ -395,10 +396,13 @@ add_executable(cw_runtime
     "${XENOS_ROOT}/XenosRecomp/shader_recompiler.cpp"   # XenosRecomp's own translator
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/file_picker.cpp             # the launcher's Browse: the system's open-file window (macOS: file_picker_mac.mm)
+    host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
     gpu/d3d_draw_stub.cpp
-    host/pacing_graph.cpp            # the F6 frame pacing graph and CW_PACING_LOG (Case Zero #16, #24)
+    host/pacing_graph.cpp            # the F6 performance panel: the frame pacing graph, CW_PACING_LOG...
+    host/perf_stats.cpp              # ...and the CPU, GPU, memory and heat under it (Case Zero #37)
     host/settings.cpp                # the Visuals panel's persistent store (imported from Case Zero part 60)
     host/settings_menu.cpp           # the rows the launcher and the in-game panel share
     host/settings_menu_draw.cpp      # where they are drawn and clicked
@@ -609,6 +613,20 @@ target_include_directories(cw_runtime PRIVATE
 
 target_link_libraries(cw_runtime PRIVATE ppc_image cw_runtime_pgo_iface)
 
+# The performance panel's HEAT reading (host/perf_stats.cpp) is an Objective-C call.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/device_heat_apple.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework Foundation")
+endif()
+
+# The open-file window on macOS. Objective-C++ because AppKit has no C API.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework AppKit")
+endif()
+
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.
 # They live in kernelbase.dll and are NOT exported by kernel32.lib — the import
@@ -622,7 +640,8 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization)
+    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
     # multiply-high and divide lower to __int128), and clang-cl does NOT link its own
@@ -758,6 +777,42 @@ add_executable(settings_menu_test EXCLUDE_FROM_ALL
     host/settings_menu.cpp host/settings_menu_draw.cpp host/settings.cpp
     host/refresh_caps.cpp host/ui_strings.cpp host/ui_font.cpp)
 target_include_directories(settings_menu_test PRIVATE host)
+
+# THE PERFORMANCE PANEL'S CHECKS, neither needing a window: what is drawn for given readings
+# (tools/perf_panel_test.cpp) and the readings themselves (tools/perf_stats_test.cpp).
+add_executable(perf_panel_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_panel_test.cpp
+    host/pacing_graph.cpp host/ui_font.cpp)
+target_include_directories(perf_panel_test PRIVATE host)
+add_executable(perf_stats_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_stats_test.cpp host/perf_stats.cpp)
+target_include_directories(perf_stats_test PRIVATE host
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+    $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+if(APPLE)
+    target_sources(perf_stats_test PRIVATE host/device_heat_apple.mm)
+    target_link_libraries(perf_stats_test PRIVATE "-framework Foundation")
+endif()
+
+# THE CRASH REPORT'S HOST CALL STACK (tools/crash_stack_test.cpp), checked with a real fault in
+# a child process. Apple only, like that part of the report; not built by default.
+if(APPLE)
+    add_executable(crash_stack_test EXCLUDE_FROM_ALL
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tools/crash_stack_test.cpp cpu/crash_report.cpp)
+    target_include_directories(crash_stack_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+        $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(crash_stack_test PRIVATE
+        $<TARGET_PROPERTY:ppc_image,INTERFACE_COMPILE_DEFINITIONS>)
+endif()
+
+# THE INSTALL'S CHECK (tools/package_install_test.cpp): which file is the game, what an
+# interrupted copy leaves, and a whole and a cut package through the real unpack. Makes its
+# own packages, so it needs no game data. Exit 1 = a prediction failed.
+add_executable(package_install_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_install_test.cpp
+    host/package_install.cpp host/stfs_extract.cpp host/host_paths.cpp)
+target_include_directories(package_install_test PRIVATE host)
 
 # miniz (thirdparty/miniz, public domain): only the deflate + PNG-writing half is wanted.
 # The zlib-compatible names are switched off so they cannot collide with the zlib the
