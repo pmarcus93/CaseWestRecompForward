@@ -107,6 +107,10 @@ echo "==> configuring (LGPL, xma1+xma2 only)"
     --disable-gpl --disable-nonfree --disable-version3 $ASMFLAG \
     >"$BUILD/configure.log" 2>&1 || { tail -40 "$BUILD/configure.log"; exit 1; }
 
+# ffmpeg keeps its configure line as text in the library, with the install folder in it.
+sed "/FFMPEG_CONFIGURATION/s|$PREFIX|/ffmpeg-lgpl|g" "$BUILD/config.h" > "$BUILD/config.h.new"
+mv "$BUILD/config.h.new" "$BUILD/config.h"
+
 # THE LICENCE CHECK, made against configure's OWN output rather than against the flags
 # we passed. Passing --disable-gpl and believing it is the same class of mistake as
 # believing an arm engaged because its variable was in the description (gotcha 401):

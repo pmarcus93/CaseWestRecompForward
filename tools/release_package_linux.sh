@@ -102,6 +102,13 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"/{lib,tools,assets/package}
 
 cp "$BUILD/cw_runtime" "$STAGE/"
+# CMake also lists the build machine's SDL2 and ffmpeg folders as places to look. The ldd
+# below needs them in $BUILD; the copy that ships looks only beside itself.
+printf '%s\n' 'file(RPATH_SET FILE "${EXE}" NEW_RPATH "\$ORIGIN/lib")' > "$STAGE/rpath.cmake"
+cmake -DEXE="$STAGE/cw_runtime" -P "$STAGE/rpath.cmake" || fail "could not set the library search path"
+rm "$STAGE/rpath.cmake"
+RP=$(objdump -p "$STAGE/cw_runtime" | awk '$1=="RUNPATH"||$1=="RPATH"{print $2}')
+[ "$RP" = '$ORIGIN/lib' ] || fail "the library search path is '$RP', not \$ORIGIN/lib"
 
 # The libraries, resolved from the binary's OWN ldd rather than from a hand-written
 # list. A list drifts the first time a dependency is added and nobody notices until a
@@ -307,7 +314,8 @@ echo "==> generating THIRD_PARTY.md"
     echo '## Libraries actually linked by this binary'
     echo
     echo '```'
-    ldd "$BUILD/cw_runtime" | sed 's/^\t//'
+    # Names only: where they were on the build machine is nobody's business.
+    ldd "$BUILD/cw_runtime" | awk '{print $1}'
     echo '```'
 } > "$STAGE/THIRD_PARTY.md"
 
@@ -317,6 +325,12 @@ fi
 if [ -f "$SDL2PFX/share/licenses/SDL2/LICENSE.txt" ]; then
     cp "$SDL2PFX/share/licenses/SDL2/LICENSE.txt" "$STAGE/lib/LICENSE.SDL2"
 fi
+
+# Nothing here may name the builder's folders.
+NAMED=$(grep -rlaF -e "$ROOT/" ${CW_BUILDER_HOME:+-e "$CW_BUILDER_HOME/"} "$STAGE" | sed 's/^/    /') || true
+[ -z "$NAMED" ] || fail "paths from the build machine are in these files:
+$NAMED
+  Build with tools/release_build_oldbase.sh, without CW_OLDBASE_SKIP_DEPS."
 
 echo "==> archive"
 mkdir -p "$OUT"

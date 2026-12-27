@@ -104,7 +104,7 @@ export CW_GAME_VERSION
 echo "==> game version for bug reports: $CW_GAME_VERSION"
 
 RUN=("${CW_RUN[@]}" --rm -i
-     -e CW_GAME_VERSION="$CW_GAME_VERSION"
+     -e CW_GAME_VERSION="$CW_GAME_VERSION" -e CW_BUILDER_HOME="$HOME"
      -v "$ROOT:$ROOT:Z"
      -v "$DXC_SRC:/opt/dxc/libdxcompiler.so:ro,Z"
      -v "$XENOS_ROOT:$XENOS_ROOT:ro,Z"
@@ -150,6 +150,11 @@ set -euo pipefail
 echo "==> inside $(. /etc/os-release; echo "$PRETTY_NAME"), $(ldd --version | head -1), $(clang++ --version | head -1)"
 OB=$PWD/thirdparty/oldbase
 
+# The builder's folders and account name must not be in what players download. The compiler
+# writes them wherever code uses __FILE__. The packager checks the result.
+MAP="-ffile-prefix-map=$PWD/= -ffile-prefix-map=$CW_BUILDER_HOME/="
+export CFLAGS="$MAP" CXXFLAGS="$MAP"
+
 if [ -z "${CW_OLDBASE_SKIP_DEPS:-}" ] || [ ! -f "$OB/sdl2/lib/libSDL2-2.0.so.0" ] || [ ! -f "$OB/ffmpeg-lgpl/lib/libavcodec.so" ]; then
     echo "==> SDL2 (real SDL2, X11 + Wayland dlopened) on the old base"
     tools/build_sdl2.sh "$OB/sdl2" | tail -4
@@ -188,7 +193,9 @@ if [ ! -f "$OB/curl/lib/libcurl.a" ]; then
 fi
 
 cfg() {
+    # Spelled out as well: CMake reads CFLAGS only in a build folder that is new.
     cmake -S runtime -B "$1" -G Ninja -DCMAKE_BUILD_TYPE="$2" \
+        -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" \
         -DCW_FFMPEG_PREFIX="$OB/ffmpeg-lgpl" -DCW_SDL2_PREFIX="$OB/sdl2" -DCW_BUNDLE_RPATH=ON \
         -DXENOS_ROOT="$XENOS_ROOT" -DXENON_ROOT="$XENON_ROOT" -DXENON_BUILD="$XB" \
         -DXLIVE_ROOT="$XLIVE_ROOT" -DCMAKE_PREFIX_PATH="$OB/curl" -DOPENSSL_USE_STATIC_LIBS=ON \
