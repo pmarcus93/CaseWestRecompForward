@@ -14,6 +14,7 @@
 #include "null_ps_spv.h"   // CW_VK_NULL_PS (part 106's measurement arm)
 #include "gamma_ramp_spv.h" // CW_VK_GAMMA_RAMP=1 (the DC_LUT display ramp, OFF by default)
 #include "xenos.h"
+#include "../host/memory_log.h"
 #include "../kernel/xlive_overlay_glue.h"
 #include "../host/bug_report.h"
 #include "../host/host_paths.h"
@@ -7314,6 +7315,45 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
     return true;
 }
 
+bool g_haveMemoryBudget = false;   // VK_EXT_memory_budget, enabled at device creation
+
+// The renderer's half of the `[mem]` line (host/memory_log.h). On the thread that presents,
+// which owns the texture table.
+void LogMemory()
+{
+    if (!MemoryLog::Due())
+        return;
+    MemoryLog::GpuMemory m;
+    m.textures = TexSize();
+    m.pipelines = R->pipelines.size();
+    {
+        std::lock_guard<std::mutex> lock(g_createImageMx);
+        for (const ImgBlock& b : g_imgBlocks)
+        {
+            m.textureMb += double(b.used) / 1048576.0;
+            m.blockMb += double(b.size) / 1048576.0;
+        }
+    }
+    if (g_haveMemoryBudget)
+    {
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT };
+        VkPhysicalDeviceMemoryProperties2 props{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2 };
+        props.pNext = &budget;
+        vkGetPhysicalDeviceMemoryProperties2(R->physical, &props);
+        // Every heap: on a Steam Deck the small carve-out fills first and the rest is
+        // served from the shared one, so either alone would hide growth in the other.
+        m.usedMb = m.budgetMb = 0.0;
+        for (uint32_t h = 0; h < props.memoryProperties.memoryHeapCount; ++h)
+        {
+            m.usedMb += double(budget.heapUsage[h]) / 1048576.0;
+            m.budgetMb += double(budget.heapBudget[h]) / 1048576.0;
+        }
+    }
+    MemoryLog::Write(m);
+}
+
 // True for the depth formats that carry a stencil aspect as well. Used by Barrier: a
 // LAYOUT is a property of the whole image, so a barrier on one of these must name both
 // aspects even when the caller only cares about depth.
@@ -9325,6 +9365,10 @@ bool CreateDevice()
         devExts.push_back("VK_KHR_ray_query");
         devExts.push_back("VK_KHR_deferred_host_operations");
     }
+    // For the `[mem]` line. It only adds a structure to a properties query.
+    g_haveMemoryBudget = caps.HasExt(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    if (g_haveMemoryBudget)
+        devExts.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     dci.enabledExtensionCount = uint32_t(devExts.size());
     dci.ppEnabledExtensionNames = devExts.empty() ? nullptr : devExts.data();
     VK_CHECK(vkCreateDevice(R->physical, &dci, nullptr, &R->device), "vkCreateDevice");
@@ -17743,6 +17787,7 @@ void PresentSwapchain()
     if (R->pw.on && (rc == VK_SUCCESS || rc == VK_SUBOPTIMAL_KHR))
         PresentWait_Post(R->swap.swapchain, presentId);
     Pace_Collect();
+    LogMemory();
     // The present-CALL interval, the graph's fallback when there is no present_wait.
     {
         static std::chrono::steady_clock::time_point lastCall{};
