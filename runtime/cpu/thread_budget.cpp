@@ -332,6 +332,21 @@ bool ThreadBudget_SetLowPriority(bool low)
 #endif
 }
 
+void ThreadBudget_DescribeThread(std::thread::native_handle_type h, const char* name)
+{
+#if defined(_WIN32)
+    wchar_t w[64];
+    size_t i = 0;
+    for (; name[i] && i < 63; ++i)
+        w[i] = wchar_t(static_cast<unsigned char>(name[i]));
+    w[i] = 0;
+    SetThreadDescription(HANDLE(h), w);
+#else
+    (void)h;
+    (void)name;
+#endif
+}
+
 void ThreadBudget_Report()
 {
     std::lock_guard<std::mutex> lock(g_grantsMutex);
@@ -380,6 +395,7 @@ void ThreadBudget_NameSelf(const char* name)
     snprintf(shortName, sizeof shortName, "%s", name);
     pthread_setname_np(pthread_self(), shortName);
 #elif defined(_WIN32)
+    ThreadBudget_DescribeThread(GetCurrentThread(), name);
     PinSelfByName(name);   // CW_GUEST_PIN: the Windows sweep cannot read names, so the
                            // threads that have one pin (or confine) themselves here
 #elif defined(__APPLE__)

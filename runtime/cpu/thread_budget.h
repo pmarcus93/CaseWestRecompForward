@@ -121,6 +121,10 @@ bool ThreadBudget_SetLowPriority(bool low);
 // this is a no-op (the per-thread readers this exists for are Linux tools).
 void ThreadBudget_NameSelf(const char* name);
 
+// Give an OS-visible name to a thread (Windows; the POSIX paths name their own), so a
+// profiler or tools/thread_cpu.py can say which thread is using a core.
+void ThreadBudget_DescribeThread(std::thread::native_handle_type h, const char* name);
+
 // CW_GUEST_PIN (part 118): reserve two physical cores (with their SMT siblings) for the
 // title's Main Thread and Draw Thread. Call PinProcessAway from the process's main
 // thread BEFORE any thread is spawned (affinity is inherited), and PinNamedThread when
