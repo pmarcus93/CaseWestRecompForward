@@ -2127,7 +2127,7 @@ when the GPU has finished, not when the frame is shown. Judge pacing there with 
 
 * There is no name for the engine's state here, so every P line ends in `?`. `title_bench.py` finds the
   title screen by its draws instead: about 135 a frame while it loads, 730 or more on the title.
-* There is no `CW_SETTINGS_FILE`. `title_bench.py --settings` copies the file into a save folder of the
+* There was no `CW_SETTINGS_FILE` then (added in §XX). `title_bench.py --settings` copies the file into a save folder of the
   run's own.
 * The graph uses the font the menus already share.
 
@@ -2487,8 +2487,8 @@ So the rule leaves frames that are on time alone. What it does for late ones is 
 the title wrote. When a dropped run was longer than the saved copy, the draw reused the short copy and
 polygons stretched across the screen. Case Zero shipped that for a day.
 
-**What differs from Case Zero:** nothing in the logic. `win_sample_thread.py` is not here, so its part of
-`f9cf90b` is left out. This title never names its threads, so on Windows only the runtime's own carry names.
+**What differs from Case Zero:** nothing in the logic. `win_sample_thread.py` was not here, so its part of
+`f9cf90b` was left out (it came with §XX). This title never names its threads, so on Windows only the runtime's own carry names.
 
 **Not taken from #33:** `a392a44` (profile-guided builds, no gain in Case Zero) and `4f9454e` (plain guest
 accesses on Windows, a story of its own).
@@ -2602,3 +2602,60 @@ copies in 4.2 million reuses, one frame each. §39 counted 6 in 2.1 million with
 No run had a fault or a missing shader.
 
 **Owed:** power use, Linux on arm64.
+
+## §XX: The performance panel, and more diagnostics (Case Zero #37, #38, #46, #47), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `2c3c1d9` (the panel), `a41788f` and `1b11e76` (its corner, layout and opacity), `3ec8b98` (the packet walk's clock), `4f0fe43` and `f8cd182` (thread counters), `f279895` (call stack), `4fabf19` (input trace), `148d257` and `f9cf90b` (Windows sampler), `b993b78` (settings file), `05865be` (counter report) |
+| **Change** | F6 shows a panel: the frame graph of §30, and under it what each part of the machine costs a frame. The rest are switches and tools for measuring |
+| **Files** | `runtime/host/perf_stats.*`, `device_heat*`, `pacing_graph.*`, `settings*`, `ui_strings.*`, `window.cpp`, `runtime/gpu/panel_blend*`, `vk_renderer.cpp`, `pump_split.cpp`, `runtime/cpu/thread_counters.*`, `guest_thread.*`, `crash_report.cpp`, `tools/` |
+| **Control** | The panel is off by default. `CW_PACING_GRAPH=1` shows it for one run and leaves the saved setting alone |
+
+**The panel.** GAME LOGIC is the title's main thread, GAME DRAWING its draw thread, COMMANDS the packet walk
+(`cw-pump`), RENDERER `cw-draw`, then the GPU. They work at the same time, so they do not add up. The bar is
+the share of the frame; a red one is what holds the frame back.
+
+**New rows in the Game tab:** PERFORMANCE PANEL, and under it PANEL POSITION, PANEL LAYOUT and PANEL OPACITY,
+which are grey while it is off. Keys: `perf_panel`, `perf_panel_corner`, `perf_panel_wide`,
+`perf_panel_opacity`. A file without them loads as before. The launcher window is 68 lines taller.
+
+| Switch or tool | What it does |
+|---|---|
+| `CW_THREAD_COUNTERS=<frames>` | macOS: instructions, cycles per instruction, clock and core type per thread, and the CPU's energy. Needs the two-thread pump, the default |
+| `tools/thread_counters_report.py RUN_DIR` | Compares the start and end of a `crowd_bench.py` run made with it |
+| `CW_SETTINGS_FILE=<file>` | Reads and writes that file instead of the player's settings |
+| `CW_INPUT_TRACE=1` | Now also names keys and mouse buttons |
+| Crash report, macOS | Now has the host's call stack. It starts at the caller of the function that faulted, which is on the `host pc` line |
+| `tools/win_sample_thread.py` | Windows: where one thread spends its time. Needs a PDB |
+
+**What differs from Case Zero:**
+
+* A reading this machine cannot give says N/A. Case Zero says NO DATA for a thread and leaves out the others.
+* This title never names its threads. The panel and the counters find Main Thread and Draw Thread through the
+  bindings by identity in `guest_thread.cpp`. Other guest threads show their id in hex.
+* COMMANDS needed `3ec8b98`: the walk's CPU time read -1 on macOS and Windows here.
+* `tools/build_rt_shaders.sh` compiles only the gamma ramp and the panel's shader. Both come out byte for byte
+  as committed.
+
+**Left out:** everything for the iPad: its build, heat log, memory log, touch handling, its settings defaults
+and the late frame default. **Already here:** the centred settings panel, the longer bone palette check, the
+constant check and the 1x1 texture log line.
+
+**Guest addresses:** none.
+
+**Checked, M4 Pro, without starting the game:**
+
+* Build and `cw_runtime --smoke`.
+* `settings_menu_test`: 0 failed, 8,448 pictures. `perf_panel_test` reads the words back from the drawn panel in
+  both layouts, two sizes and two opacities. `perf_stats_test` gives the panel a known load. `crash_stack_test`
+  faults in a child process and reads the report.
+* Each test failed when the code it covers was broken on purpose, 12 faults in all.
+* The counters, in a small program: a loop of known length read 18.01 M instructions a frame.
+* The report tool was run on made-up counter lines only.
+
+**Cost.** Off: one setting read, about 5 ns, twice a frame. On: drawing the panel took 0.02 ms at
+720 lines and 0.03 ms at 1080, on the renderer thread, measured outside the game. The panel shows its own cost.
+
+**Owed:** every check in the game, the blended panel on a screen above all; Windows and Linux; the Windows
+sampler, which has not been run.
