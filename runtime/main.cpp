@@ -944,7 +944,7 @@ int main(int argc, char** argv)
     // never blocks, so this costs the boot nothing whether or not the player
     // has an account or a network.
     CwXlive_Start(XexTitleId());
-    // The bug-report capture (F8/F9 -> the launcher's Issues tab): after the account,
+    // The bug-report capture (F8/F9): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.
     BugReport_Init();
 

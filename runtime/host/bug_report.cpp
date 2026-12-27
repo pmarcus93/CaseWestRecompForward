@@ -593,10 +593,10 @@ void WriteReport(std::unique_ptr<Pending> p)
                 ec.message().c_str());
         return;
     }
-    fprintf(stderr, "[bugreport] %s: wrote %s (%zu files, %zu KiB) — send it from the "
-                    "XenonLive launcher's Issues tab, or delete it there\n",
+    fprintf(stderr, "[bugreport] %s: wrote %s (%zu files, %zu KiB) — attach these files to a "
+                    "GitHub issue\n",
             p->trigger.c_str(), final.string().c_str(), files.size(), total / 1024);
-    CwOverlay_Notify("Bug report captured — send it from the XenonLive launcher's Issues tab",
+    CwOverlay_Notify("Bug report saved. The last [bugreport] line of cw_runtime.log says where",
                      6.0, "bugreport");
     Prune();
 }
@@ -642,8 +642,8 @@ void BugReport_Init()
         return;
     }
     g_enabled = true;
-    fprintf(stderr, "[bugreport] F9 (one frame) / F8 (twenty consecutive frames) capture a bug report for the "
-                    "XenonLive launcher's Issues tab into %s — the picture, the log 60 s before "
+    fprintf(stderr, "[bugreport] F9 (one frame) / F8 (twenty consecutive frames) capture a bug report "
+                    "into %s — the picture, the log 60 s before "
                     "and 15 s after, the machine. CW_BUG_REPORTS=0 turns it off.\n",
             g_dir.string().c_str());
     Prune();
