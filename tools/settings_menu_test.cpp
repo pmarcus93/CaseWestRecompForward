@@ -304,6 +304,27 @@ static void Values()
     Check(Value(Row::Resolution, m, {}) == "2560 X 1440", "and reads so on one that fits it");
 }
 
+// CW_SETTINGS_FILE: a test run reads and writes its own file, and the player's stays as it was.
+static void OtherFile()
+{
+    std::printf("CW_SETTINGS_FILE\n");
+    const fs::path other = g_file.string() + ".other";
+    const std::string mine = "fov=7\nvsync=1\n";
+    std::ofstream(g_file, std::ios::binary) << mine;
+    std::ofstream(other, std::ios::binary) << "fov=-5\nvsync=0\n";
+    Env("CW_SETTINGS_FILE", other.string().c_str());
+    Settings_Load(g_file.string());
+    Check(Settings_Fov() == -5 && !Settings_VSync(), "the other file is the one that is read");
+    Settings_SetFov(12);
+    Check(Has(ReadAll(other), "fov=12") && ReadAll(g_file) == mine,
+          "a change is written there, and the player's file is untouched");
+    Env("CW_SETTINGS_FILE", nullptr);
+    Settings_Load(g_file.string());
+    Check(Settings_Fov() == 7 && Settings_VSync(), "without the variable the player's file is back");
+    std::error_code ec;
+    fs::remove(other, ec);
+}
+
 static void Pins()
 {
     std::printf("Pinned rows\n");
@@ -690,6 +711,7 @@ int main(int argc, char** argv)
         fs::create_directories(dump);
     Resolution();
     Values();
+    OtherFile();
     Pins();
     NextLaunch();
     Holding();

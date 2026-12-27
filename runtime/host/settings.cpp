@@ -143,8 +143,16 @@ void Settings_Load(const std::string& path)
     if (getenv("CW_TEST_PANEL"))
         Settings_SetOverlayVisible(true);
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_path = path;
-    FILE* f = fopen(path.c_str(), "r");
+    // CW_SETTINGS_FILE=path: read AND write this file instead of the player's. A
+    // measurement arm: A/B runs need fixed settings (VSync, MSAA, detail), and
+    // editing the player's own file for them and restoring it after is how a
+    // crashed run leaves someone playing on bench settings.
+    const char* other = getenv("CW_SETTINGS_FILE");
+    g_path = other && *other ? other : path;
+    if (other && *other)
+        fprintf(stderr, "[settings] CW_SETTINGS_FILE: using %s instead of %s\n",
+                g_path.c_str(), path.c_str());
+    FILE* f = fopen(g_path.c_str(), "r");
     if (!f)
     {
         // Printed FROM the defaults rather than as a fixed string: this line said
@@ -156,7 +164,7 @@ void Settings_Load(const std::string& path)
         static const char* const kModeName[4] = { "windowed", "borderless fullscreen",
                                                   "fullscreen", "?" };
         fprintf(stderr, "[settings] no %s yet — using defaults (%s, %ux%u, "
-                        "vsync %s, shadow %s)\n", path.c_str(),
+                        "vsync %s, shadow %s)\n", g_path.c_str(),
                 kModeName[int(g_state.displayMode) & 3], g_state.resW, g_state.resH,
                 g_state.vsync ? "on" : "off",
                 g_state.shadowTier == 2 ? "high" : g_state.shadowTier == 1 ? "medium"
@@ -292,7 +300,7 @@ void Settings_Load(const std::string& path)
     g_state.aspect = uint64_t(g_state.resW) * 9 > uint64_t(g_state.resH) * 16 ? 1 : 0;
     g_bootLanguage = g_state.language;
     fprintf(stderr, "[settings] %s: display_mode=%d res=%ux%u vsync=%d "
-                    "shadow_tier=%d msaa=%d fps_cap=%d fov=%d\n", path.c_str(),
+                    "shadow_tier=%d msaa=%d fps_cap=%d fov=%d\n", g_path.c_str(),
             int(g_state.displayMode), g_state.resW, g_state.resH,
             g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
             g_state.fov);
