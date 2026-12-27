@@ -3165,3 +3165,28 @@ does. An icon that is already there is left alone.
 **Known:** the stored icon is an extra file in the app. The normal signature check still passes and the app starts, but
 `codesign --verify --strict` refuses it. The package is checked before that, without the icon. A new version starts with
 the generic icon until its first run. The tile is 64x64, so it is soft at large sizes.
+
+## §56: Linux and Steam Deck files from one command, on a Mac too (Case Zero `76e376f`, `aa11e22`, `9230178`, `63302fa`, `b4d2ee0`, `d3bbd98`, `7915d2a`), 2026-12-27
+
+| | |
+|---|---|
+| **Change** | `tools/release_build_linux.sh` builds the `.tar.zst`, the AppImage and the Steam Deck `.tar.gz` in an Ubuntu 22.04 container, with podman or Docker, and runs a check on each. A compiler cache keeps what did not change |
+| **Different here** | Eight cores by default, not three. No RecompLauncher files. The check compares `fecmn.tex`, not Case Zero's options screen |
+| **Trial build** | `--untagged`. It accepts a changelog section that says "Unreleased" |
+| **Needs** | The game unpacked in `assets/game`, its package (`CW_GATE_PACKAGE`), microcode dumps (`CW_GATE_UCODE`), and `python3 tools/gen_kbm_icons.py --chips tools/release/kbm_chips` run once |
+
+**Found here:**
+
+- The branch did not compile on Linux: X11's `None` macro broke `PackageInstall::Problem::None`. Case Zero has the fix.
+- The files named folders of the build machine, with the account's name: in `__FILE__` text, ffmpeg's configure line, the
+  library search path and the licence list. They are gone, and the packager refuses a file that has one. Case Zero's
+  scripts are the same in these places.
+- The Python reference for the prompt icons draws them with a font and gives other pixels with another FreeType version.
+  With `--chips` it uses the shipped art and matches the C++ generator byte for byte.
+
+**Measured** on an M4 Pro with eight cores: 19 minutes with nothing cached, 8 minutes for the build before it, on three
+cores with most of it cached. On a clean Ubuntu 22.04 each file finds its libraries, unpacks the game, translates all
+1,429 shaders and reads the game's files for 45 seconds.
+
+**Owed:** a picture, sound and controllers on real Linux and on a Steam Deck. The AppImage as shipped has not been
+started: Docker on a Mac cannot, so its check runs a copy with three marker bytes cleared.
