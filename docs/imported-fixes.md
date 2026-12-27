@@ -3190,3 +3190,27 @@ cores with most of it cached. On a clean Ubuntu 22.04 each file finds its librar
 
 **Owed:** a picture, sound and controllers on real Linux and on a Steam Deck. The AppImage as shipped has not been
 started: Docker on a Mac cannot, so its check runs a copy with three marker bytes cleared.
+
+## §57: Ready for a Windows build (Case Zero `4f9454e`, `5c64c9a`, `5b66346`, `eb4ef76`, `abacae5`, `d144a28`), 2026-12-27
+
+Nothing here has run on Windows. `docs/windows-build.md` has the steps and what to check first.
+
+| | |
+|---|---|
+| **Packager** | `tools/release_package_windows.ps1` checks that every DLL a file needs is in the package, refuses any ffmpeg but the XMA-only one, takes its library folders as options and waits for a locked file. It adds the changelog and the licences of Xenia and of the libraries inside libcurl. Without RecompLauncher's file |
+| **Found here** | The packager warns when the program names a folder of the build PC |
+| **ffmpeg** | `tools/build_ffmpeg_lgpl.sh` also builds the Windows DLLs, under MSYS2 |
+| **Guest memory** | `tools/plain_guest_access.py`, run by the build: guest accesses are `volatile` only where a loop may wait on them. On for Windows, off elsewhere. Control: `-DCW_PPC_PLAIN=OFF` |
+
+**Guest memory, counted here:** 711,817 accesses, and 30,354 stay `volatile`. The tool's nine test loops pass.
+
+**Run on the Mac** with the option on: the zombie fight for 123 s at 30 fps, no fault, no freeze, no missing shader.
+It is not faster there. The game's main thread took 2.38 and 2.50 ms a frame (600 to 800 and 800 to 1,000 draws),
+against 1.83 and 2.12 ms without it, in one run each. So it stays off on the Mac. Case Zero measured its gain on a
+Windows PC; here that is owed.
+
+**Compile check without Windows:** every host source went through clang and GCC for Windows (MinGW headers), next to
+Case Zero's, which is known to build. No error is only in Case West. This says nothing about `clang-cl`, the linker, or
+how the game runs. The files where both games fail (8 of 71 with clang) are checked only up to that comparison.
+
+**Owed:** the first Windows build and everything on that page's list.
