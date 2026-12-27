@@ -1,4 +1,9 @@
-# Dead Rising 2: Case West — native PC recompilation
+# Case West Recomp Forward
+
+This project continues
+[wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp),
+which ended at v1.1.2. The number starts at 1.5.0 to follow Case Zero Recomp Forward. An
+`alpha` version is for testing and may have bugs that v1.1.2 does not.
 
 This is a native port of the Xbox 360 XBLA title *Dead Rising 2: Case West*
 (Capcom / Blue Castle Games, 2010), produced by static recompilation. It is not an
@@ -8,43 +13,32 @@ with the Xbox 360's GPU commands translated to Vulkan.
 **This build ships no game data.** You supply your own copy of the game, and the first
 run turns it into everything else it needs.
 
-**Final release: v1.1.2 (October 2026).** This is the original maintainer's
-official final build; active development has stopped. Community forks,
-improvements, and pull requests are encouraged, though issues and pull requests
-may go unanswered.
-
-**The port is essentially complete**: the single-player game is playable start to
-finish and should look right in nearly all places. A few minor known issues remain;
-none block progress. **Two-player online co-op works (v1.1.0)** through the game's
-own co-op menus, over [XenonLive](https://github.com/wivi514/XenonLive): start the
-game from the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher) and
-you are signed in — gamertag, achievements, friends, co-op, and Shift+Tab for the
-in-game overlay. Started any other way, the game is the **offline default profile**:
-single-player, no account. **Saves are per profile** — each XenonLive account has its
-own save folder under the saved-games location below, named by gamertag; the offline
-default profile keeps the folder you already have.
+**The single-player game is playable start to finish** and should look right in nearly all
+places. There are no online features: no co-op, leaderboards or achievements.
 
 ## Requirements
 
 * An x86-64 PC (Windows 10+ or Linux) with a working **Vulkan** driver (on Linux: if
-  `vulkaninfo` works, you are fine).
+  `vulkaninfo` works, you are fine), or an Apple Silicon Mac on macOS 15 or later.
 * Your own copy of the **Dead Rising 2: Case West** XBLA package (title ID `58410B00`).
-  It is the ~1.2 GB file your Xbox 360 downloaded; on the console's storage it lives at
-  `Content/0000000000000000/58410B00/000D0000/<a long hash, no file extension>`.
+  It is one file of about 1.2 GB with no extension.
 * **Keyboard/mouse or a controller — both are first-class.** The keyboard uses the
   Dead Rising 2 PC scheme (WASD + mouse look, left-click attack, right-click aim,
-  Space jump, E use; the full map prints in the terminal at startup, and `kbmap.txt`
-  next to the executable rebinds it). Any controller SDL recognises (Xbox layout)
-  works too, and on-screen prompts switch between key and button art automatically
-  depending on which device you touched last.
+  Space jump, E use; the full map prints in the log at startup, and a `kbmap.txt` in this
+  folder, beside `assets`, changes it). PlayStation, Xbox and Nintendo Switch Pro controllers
+  get their own button icons, and any other controller SDL recognises works too. On-screen
+  prompts switch between keys and buttons depending on which device you touched last.
 
 ## Quick start
 
-1. Run the game — `cw_runtime.exe` on Windows, `./cw_runtime` on Linux. The
-   **launcher** opens: pick your display mode, resolution and
-   other settings, and choose **INSTALL THE GAME** to pick your XBLA package file, or
-   **drag it onto the window** (putting it in `assets/package/` by hand works too).
-2. Press PLAY.
+1. **On a Mac, once, before the first start:** open Terminal, type
+   `xattr -dr com.apple.quarantine` and a space, drag this folder onto the Terminal window and
+   press Enter. Apple has not notarised the app, and without this macOS blocks it or hides its
+   `assets` folder from it. Always keep the app and `assets` in the same folder.
+2. Open `cw_runtime.exe` on Windows, `CaseWestRecompForward.app` on a Mac, or run
+   `./cw_runtime` on Linux. The **launcher** opens. Choose **INSTALL THE GAME** and pick your
+   package file, or drag it (or a folder it is in) onto the window. Putting it in
+   `assets/package/` by hand works too. Then pick your settings and press PLAY.
 3. The first run sets everything up, once, with progress shown as it goes:
    * unpacks the package (~1.2 GB in, ~1.2 GB out),
    * prepares the game's shaders from its own disc data (pixel shaders, and the
@@ -62,6 +56,7 @@ settings menu (Help & Options → Visuals). Your save games and settings live
 
 * Windows: `Saved Games\Dead Rising 2 Case West\` (next to your Documents folder)
 * Linux: `~/.local/share/Dead Rising 2 Case West/`
+* Mac: `~/Library/Application Support/Dead Rising 2 Case West/`
 
 A build that finds saves in the old in-folder location (`assets/save/`) copies them
 over automatically on its first launch and leaves the originals as a backup.
@@ -74,9 +69,16 @@ misbehaves, read on.
 
 ## Troubleshooting
 
-All of these are environment variables — run e.g. `CW_FPS_CAP=30 ./cw_runtime`.
-Defaults for a shipped build come from `cw_defaults.env` next to the executable (a
-plain text file you can edit); anything you set in the environment overrides it.
+Everything in capitals below is an environment variable, set for one run from a terminal
+opened in this folder:
+
+* Linux: `CW_FPS_CAP=30 ./cw_runtime`
+* Mac: `CW_FPS_CAP=30 ./CaseWestRecompForward.app/Contents/MacOS/cw_runtime`
+* Windows (Command Prompt): `set CW_FPS_CAP=30`, then `cw_runtime.exe`
+
+On Windows and Linux you can also add them to `cw_defaults.env`, next to the executable, one
+per line. The environment overrides it. Do not edit that file on a Mac: it is inside the app,
+and changing it breaks the app's signature.
 
 **Wrong-looking or missing graphics** — try these one at a time, in this order, and
 if one fixes it, please report that along with your GPU and driver:
@@ -106,20 +108,20 @@ steps run again — your saves are unaffected, they live in the saved-games loca
 above. Deleting THAT folder removes your saves and settings; the game never does this
 itself.
 
-**Reporting a bug from inside the game: press F9.** The game writes a capture — the
-frame on screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU,
-GPU, driver, settings) — that the XenonLive launcher's **Issues** tab lists. Open the
-launcher, write what happened, and Send; or Delete it. Nothing leaves your machine
-until you press Send. F8 does the same with twenty consecutive frames, for
-something that flickers or moves. The folder is bounded (the oldest captures are deleted when it
-passes 256 MB), and `CW_BUG_REPORTS=0` turns the keys off.
+**Reporting a bug from inside the game: press F9.** The game saves a report: the picture on
+screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU, GPU, driver,
+settings). The last `[bugreport]` line of `cw_runtime.log` says which folder it is in. Open an
+issue at <https://github.com/pmarcus93/Dead_Rising_2_Case_West_Xenon_Recomp/issues>, say what
+happened, and attach those files. Nothing is sent by itself. F8 does the same with several
+frames in a row, for something that moves. The oldest reports are deleted past 256 MB, and
+`CW_BUG_REPORTS=0` turns the keys off.
 
 **A log of everything** is written to `cw_runtime.log` next to the game folder's
 `assets/` (for the AppImage: next to the `.AppImage` file), and the previous run's log
 is kept as `cw_runtime.log.1`. When reporting a problem, attach that file. To describe
 your machine — OS, GPU, driver, which Vulkan features it has, which display driver the
 window uses — run `cw_runtime --diag` (Windows: `cw_runtime.exe --diag` from a command
-prompt): it prints one line per fact, writes the same to `cw_diag.txt`, and exits.
+prompt; Mac: `./CaseWestRecompForward.app/Contents/MacOS/cw_runtime --diag`): it prints one line per fact, writes the same to `cw_diag.txt`, and exits.
 Paste both into the issue. Say what you SAW — "closed after the progress bar", "black
 window", "slow" — rather than "didn't work"; the log usually says the rest.
 
@@ -135,13 +137,15 @@ until you turn it on. Three ways, all equivalent:
 **Properties**, and add a space and `--debug-menu` at the end of **Target**:
 
 ```
-"C:\Games\CaseWestRecomp\cw_runtime.exe" --debug-menu
+"C:\Games\Case West\cw_runtime.exe" --debug-menu
 ```
 
 Now the original icon starts the game normally and this one starts it with the menu,
-from the same install. (Linux: `./cw_runtime --debug-menu`.)
+from the same install. On Linux and Mac, run it from a terminal in this folder:
+`./cw_runtime --debug-menu`, or
+`./CaseWestRecompForward.app/Contents/MacOS/cw_runtime --debug-menu`.
 
-**Permanently.** Open `cw_defaults.env` beside the executable in a text editor and add:
+**Permanently (Windows and Linux).** Open `cw_defaults.env` beside the executable in a text editor and add:
 
 ```
 CW_DEBUG_MENU=1
@@ -166,8 +170,8 @@ you care about first.
 
 ## What is in this bundle
 
-* `cw_runtime` / `cw_runtime.exe` — the game: recompiled code plus the host runtime.
-* `lib/` — bundled libraries (SDL2, an LGPL ffmpeg build for the 360's XMA audio, the
+* `cw_runtime`, `cw_runtime.exe` or `CaseWestRecompForward.app` — the game: recompiled code plus the host runtime.
+* `lib/` (Windows: beside the executable; Mac: inside the app) — bundled libraries (SDL2, an LGPL ffmpeg build for the 360's XMA audio, the
   DirectX Shader Compiler used to translate shaders). Licenses are alongside, and
   `THIRD_PARTY.md` lists everything with provenance.
 * `kbm_chips/` — the keyboard prompt icons (this project's own art), composed into
@@ -175,9 +179,11 @@ you care about first.
 * `pad_chips/` — the PlayStation and Nintendo button icons (this project's own art).
 * `tools/extract_stfs.py` — a reference unpacker; the runtime normally unpacks your
   package itself, this is for doing it by hand (`python3 tools/extract_stfs.py -h`).
-* `cw_defaults.env` — default settings applied when not set in your environment.
+* `cw_defaults.env` (Mac: inside the app) — default settings applied when not set in your environment.
 
-The Vulkan loader is deliberately *not* bundled — your GPU driver supplies it.
+On Windows and Linux the Vulkan loader is deliberately *not* bundled: your GPU driver
+supplies it. A Mac has none, so the app carries its own, with MoltenVK, which runs Vulkan on
+Apple's Metal.
 
 ## Legal
 
