@@ -3,7 +3,7 @@
 Releases of **Case West Recomp Forward**, newest first. It continues from the
 [original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp), which ended at v1.1.2.
 
-## [1.5.0-alpha.1] - Unreleased
+## [1.5.0-alpha.1] - 2026-12-27
 
 For macOS, and untested for Linux and the Steam Deck.
 
@@ -11,6 +11,10 @@ The changes since the original v1.1.2. Most come from
 [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward), whose version numbers this
 project now follows. Everything here was measured on one Mac with an M4 Pro. The Linux and Steam Deck versions pass
 automated checks without a graphics card, and nobody has played them yet. Windows follows in a later version.
+
+The project is now called Case West Recomp Forward, and its page is
+[pmarcus93/CaseWestRecompForward](https://github.com/pmarcus93/CaseWestRecompForward), so it is not mistaken
+for the original project's. Old links still work.
 
 ### Freezes and crashes
 

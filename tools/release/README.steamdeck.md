@@ -151,7 +151,7 @@ itself.
 **Reporting a bug from inside the game: press F9.** The game saves a report: the picture on
 screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU, GPU, driver,
 settings). The last `[bugreport]` line of `cw_runtime.log` says which folder it is in. Open an
-issue at <https://github.com/pmarcus93/Dead_Rising_2_Case_West_Xenon_Recomp/issues>, say what
+issue at <https://github.com/pmarcus93/CaseWestRecompForward/issues>, say what
 happened, and attach those files. Nothing is sent by itself. F8 does the same with several
 frames in a row, for something that moves. The oldest reports are deleted past 256 MB, and
 `CW_BUG_REPORTS=0` turns the keys off.

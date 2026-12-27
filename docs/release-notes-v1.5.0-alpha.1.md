@@ -1,22 +1,17 @@
 # Release notes: v1.5.0-alpha.1
 
-**Draft, not published.** The body is the text below the first `---`. This part is the internal record, filled in as
+**Published 2026-12-27.** The body is the text below the first `---`. This part is the internal record, filled in as
 each file is built.
 
 | artifact | machine | built from | gates | played by a person |
 |---|---|---|---|---|
-| macOS zip | M4 Pro, macOS 27.3 | rebuild from the tag | trial build of `7a98773`: starts, own driver only, 30 fps at the title | owed |
-| Windows zip | | | | |
-| Linux tarball, AppImage | | | | |
-| Steam Deck tarball | | | | |
+| macOS zip | M4 Pro, macOS 27.3 | the tag | see `docs/imported-fixes.md` §51 and §55 | owed |
+| Windows zip | not in this release | | | |
+| Linux tarball, AppImage | the same Mac, Docker | the tag | `tools/release_build_linux.sh` | owed |
+| Steam Deck tarball | the same Mac, Docker | the tag | `tools/release_build_linux.sh` | owed |
 
-Before publishing:
-
-- Linux and the Steam Deck go out marked as untested. If someone tries one before then, correct the text.
-- Date the section in `CHANGELOG.md`.
-- Turn on GitHub Issues, or change the last section below.
-- Try moving the `assets` folder over from v1.1.2. If it works, say so under "Coming from v1.1.2".
-- Correct the text with what the playthrough shows.
+Released before a playthrough by a person, and the text says so. Not tried: moving the `assets` folder over from
+v1.1.2, so the text says to install the game again.
 
 ---
 
@@ -32,7 +27,7 @@ Before publishing:
 - **Texture fixes**, for objects that showed another object's picture.
 - **A performance panel.** Press F6 to see it.
 
-See the [changelog](https://github.com/pmarcus93/Dead_Rising_2_Case_West_Xenon_Recomp/blob/v1.5.0-alpha.1/CHANGELOG.md) for the full list.
+See the [changelog](https://github.com/pmarcus93/CaseWestRecompForward/blob/v1.5.0-alpha.1/CHANGELOG.md) for the full list.
 
 **There is no online play.** For co-op, use the original v1.1.2 through the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher).
 

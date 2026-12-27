@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $BuildDir) { $BuildDir = Join-Path $Root "runtime\build" }
 if (-not $OutDir) { $OutDir = Join-Path $Root "dist" }
-$Name = "CaseWestRecomp"
+$Name = "CaseWestRecompForward"
 $Stage = Join-Path $OutDir $Name
 
 function Fail($msg) { Write-Error "FAIL: $msg"; exit 1 }
@@ -46,7 +46,7 @@ if (Test-Path $stageAssets) {
     $pkgFiles = @(Get-ChildItem (Join-Path $stageAssets "package") -Recurse -File `
         -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1MB })
     if ($player -or $pkgFiles) {
-        $keep = Join-Path $OutDir "CaseWestRecomp.assets.keep"
+        $keep = Join-Path $OutDir "CaseWestRecompForward.assets.keep"
         if (Test-Path $keep) { Fail "leftover $keep exists - a previous repackage did not restore it; resolve by hand" }
         Move-Item $stageAssets $keep
         Write-Host "    preserving play-copy assets ($((Get-ChildItem $keep -Directory | ForEach-Object Name) -join ', '))"

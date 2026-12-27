@@ -1,4 +1,12 @@
-# Dead Rising 2: Case West Xenon Recomp — project guide
+# Case West Recomp Forward — project guide
+
+**Case West Recomp Forward** continues wivi514's port of *Dead Rising 2: Case West*, which ended at
+v1.1.2. On GitHub it is `pmarcus93/CaseWestRecompForward`; `Dead_Rising_2_Case_West_Xenon_Recomp` is
+the original project's repository, and was this one's name too until 2026-12-27. Its releases start
+at v1.5.0-alpha.1. `CHANGELOG.md` is what each one brings, and `docs/imported-fixes.md` §17 onwards
+is the record. Below, "the operator" and the status sections are the original project's history.
+
+`gh` run inside a fork picks the original repository: always pass `-R pmarcus93/CaseWestRecompForward`.
 
 Static recompilation of the Xbox 360 XBLA title **Dead Rising 2: Case West**
 (Capcom / Blue Castle Games, 2010) using **XenonRecomp** + **XenosRecomp** (hedge-dev's
