@@ -3369,6 +3369,9 @@ void Host_WindowRun()
                 case SDL_MOUSEBUTTONDOWN:
                 case SDL_MOUSEBUTTONUP:
                 {
+                    if (g_inputTrace)
+                        fprintf(stderr, "[input] mouse button %d %s\n", int(e.button.button),
+                                e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up");
                     if (CwOverlay_Open())
                         break;
                     if (Settings_OverlayVisible())
@@ -3408,9 +3411,17 @@ void Host_WindowRun()
                     NativeKbm_MouseWheel(e.wheel.y);
                     break;
                 case SDL_KEYUP:
+                    if (g_inputTrace)
+                        fprintf(stderr, "[input] key %s up\n",
+                                SDL_GetScancodeName(e.key.keysym.scancode));
                     NativeKbmKeyEvent(e.key, false);
                     break;
                 case SDL_KEYDOWN:
+                    // Named by device, because the merged pad line cannot say where a press
+                    // came from: a pad can also arrive as keys.
+                    if (g_inputTrace && !e.key.repeat)
+                        fprintf(stderr, "[input] key %s down\n",
+                                SDL_GetScancodeName(e.key.keysym.scancode));
                     NativeKbmKeyEvent(e.key, true);
                     if (!e.key.repeat)
                     {
