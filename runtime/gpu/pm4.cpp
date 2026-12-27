@@ -1644,6 +1644,25 @@ void WriteRegisterRun(uint8_t* base, const Source& fetch, uint32_t srcPos,
         ++g_regRunHist[b];
         g_regRunDwords[b] += count;
     }
+    // CW_PM4_SKIP_SAME_CONST (on; =0 is the control) — a run of vertex constants that rewrites the values already
+    // there is dropped: no version bump (so the renderer's constant memo can hit) and
+    // nothing in the log. In Case Zero 39% of the runs are such rewrites: 36% of its crowd draws
+    // keep the previous draw's whole vertex window, but the memo keys on WRITES and served 5%.
+    // Needs CW_VK_PALETTE_BOUND_CHECK (vk_renderer.cpp), or zombies stretch.
+    static const ab::Arm skipSame("CW_PM4_SKIP_SAME_CONST", 1);
+    if (index >= kAluLo && index + count <= kAluMid && split::g_on && !g_aluWriteCensus &&
+        skipSame.Get())
+    {
+        uint32_t tmp[kAluMid - kAluLo];
+        fetch.Read(srcPos, count, tmp);
+        NoteVsPaletteSpan(index, count);
+        if (memcmp(tmp, g_regs + index, size_t(count) * 4) == 0)
+            return;
+        ++g_aluConstVersion[0];
+        memcpy(g_regs + index, tmp, size_t(count) * 4);
+        split::LogRun(index, count, g_regs + index);
+        return;
+    }
     // One overlap test per RUN, not per dword — this path exists precisely because the
     // per-dword path was too slow, and a per-dword check here would give that back.
     if (index < kAluHi && index + count > kAluLo)
