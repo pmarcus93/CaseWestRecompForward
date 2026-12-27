@@ -203,7 +203,9 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   releases: Linux and Steam Deck builds on a Mac (#51), `12b45fb`, `9230178` and `d144a28`.
 - **9.3 Project guide:** shorten `CLAUDE.md`, archive superseded kickoffs, add `measurement.md` and
   `instruments.md` for this port.
-- **9.4 Release v1.2.0**, after a play session on each platform that is offered.
+- **9.4 Release 1.5.0-alpha.1**, marked as a pre-release, after a full playthrough on a Mac. Windows and
+  Linux packages must at least start, or they are labelled untested or left out. Fields that take only
+  numbers, such as the Windows file version, say 1.5.0; check that the version scripts accept the suffix.
 
 ## Left out, and why
 
@@ -225,6 +227,14 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
    online is advertised or extended, and the inherited code stays in the tree, off by default.
 2. **There is no iPad build.** Changed 2026-12-27; it was planned as the last epic.
 3. **Commits and pull requests carry no AI attribution, and commits follow Conventional Commits.**
+4. **The first release is 1.5.0-alpha.1, not v1.2.0** (2026-12-27). The number follows Case Zero Recomp
+   Forward 1.5.0, and the release notes say so and list what is still missing.
+
+| version | contents |
+|---|---|
+| **1.5.0-alpha.1** | Epics 1 and 2, 3.1, 4, 5.1, 6, 7, 8 and 9 |
+| **Later alphas** | 3.2 and 3.3, MetalFX (5.2), RecompLauncher support (#66), fixes from player reports |
+| **1.5.0** | Windows and Linux confirmed by players, and no serious bug open |
 
 ## Order
 
