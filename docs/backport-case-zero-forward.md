@@ -196,12 +196,6 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   `instruments.md` for this port.
 - **9.4 Release v1.2.0**, after a play session on each platform that is offered.
 
-## Epic 10. iPad build, last
-
-- **10.1** `tools/ios/`, the iOS scripts and the iOS parts of #37, with their own bundle ID and
-  entitlements, a Nintendo pad's buttons by position (`70731ad`, #44) and the DualSense speaker fix
-  (`a218735`, #45). Experimental, no download, as in Case Zero. Starts only after v1.2.0 is out.
-
 ## Left out, and why
 
 | change | reason |
@@ -213,18 +207,19 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 | Mouse camera capture fix (`491087e`) | Case West already reads the camera from the entry's `r6` |
 | App icon from the box art (#6) | Removed again by #15 |
 | Brightness, World Detail, Skip Intro Logos rows | See 6.3 |
+| iPad build (`tools/ios/`, the iOS parts of #37, `70731ad`, `a218735`) | Not part of this project (decided 2026-12-27). The two fixes only affect iPadOS |
 | Old `part*.sh` edits | They only changed doc paths |
 
 ## Decisions (settled 2026-12-25)
 
 1. **No co-op or online features.** Done as in Case Zero: the menu rows go (story 6.5), nothing
    online is advertised or extended, and the inherited code stays in the tree, off by default.
-2. **The iPad build is the last thing implemented** (Epic 10).
+2. **There is no iPad build.** Changed 2026-12-27; it was planned as the last epic.
 3. **Commits and pull requests carry no AI attribution, and commits follow Conventional Commits.**
 
 ## Order
 
-`0 → 1.1, 1.2 → 2.1, 2.2 → 1.3 → 4.1 → 2.3 with 1.4 → 4.2, 4.3 → 2.4, 2.5, 2.6, 2.7 → 3 → 5 → 6 → 7 → 8 → 9 → 10`
+`0 → 1.1, 1.2 → 2.1, 2.2 → 1.3 → 4.1 → 2.3 with 1.4 → 4.2, 4.3 → 2.4, 2.5, 2.6, 2.7 → 3 → 5 → 6 → 7 → 8 → 9`
 
 Epic 3 comes after the renderer here, unlike in Case Zero, so that a wrong register shows up against
 a renderer that is already trusted. Parts of 5.1 arrive with 2.1, because #2 mixes them.
