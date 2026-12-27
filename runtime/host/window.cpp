@@ -217,6 +217,9 @@ CzPadLayout Host_PadLayout()
 #include "../kernel/xlive_glue.h"
 #include "../kernel/xlive_overlay_glue.h"
 #include "png_icon.h"
+#if defined(__APPLE__)
+#include "app_icon.h"
+#endif
 #include "settings.h"
 #include "pacing_graph.h"
 #include "settings_menu.h"
@@ -1739,6 +1742,9 @@ static void ApplyGameIcon(SDL_Window* win)
     if (!s) return;
     SDL_SetWindowIcon(win, s);
     SDL_FreeSurface(s);
+#if defined(__APPLE__)
+    AppIcon::SetOnce(HostPaths::Game() / "X_IMAGEID_GAME.PNG");
+#endif
     // SDL2's Wayland backend has no SetWindowIcon (the protocol lets a compositor take the
     // icon from the app-id's .desktop entry instead; SDL3 grew xdg-toplevel-icon), so on a
     // Wayland session this call is a no-op and the line below says so rather than letting
@@ -2336,6 +2342,7 @@ bool Host_RunLauncher(const std::string& xexPath)
         case PackageInstall::Problem::None:
             problem.kind = SettingsMenu::LauncherBox::Install;
             fprintf(stderr, "[launcher] installed\n");
+            ApplyGameIcon(win);   // the tile came with the game
             // The rest of a drop of several files at once: the game was in there, so the
             // others are not worth an error over it.
             for (SDL_Event e; SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_DROPFILE,

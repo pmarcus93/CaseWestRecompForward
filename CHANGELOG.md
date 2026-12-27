@@ -78,3 +78,4 @@ versions have not been built or tested yet.
 
 - It needs macOS 15 or later. v1.1.2 needed macOS 13.
 - It uses only the graphics driver it carries, so nothing else on your Mac can take its place.
+- It shows the game's own icon in Finder and the Dock once the game is installed.

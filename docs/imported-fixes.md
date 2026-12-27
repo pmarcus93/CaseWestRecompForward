@@ -3153,3 +3153,15 @@ have had to build it again.
 
 The report now skips addresses that cannot be read, and the cache is saved before it. Found with the pause menu's
 "Quit game?" box open: two runs of two had the fault.
+
+## §55: The Mac app takes the game's icon (found here), 2026-12-27
+
+The app ships with no picture, because the game's tile is Capcom's. The Dock already showed the player's own copy of it
+while the game ran. Finder kept the generic icon, and so did the launcher until its next start.
+
+Once the game is installed, the launcher shows the tile at once and the app stores it as its Finder icon, as "Get Info"
+does. An icon that is already there is left alone.
+
+**Known:** the stored icon is an extra file in the app. The normal signature check still passes and the app starts, but
+`codesign --verify --strict` refuses it. The package is checked before that, without the icon. A new version starts with
+the generic icon until its first run. The tile is 64x64, so it is soft at large sizes.
