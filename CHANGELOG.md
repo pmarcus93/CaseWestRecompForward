@@ -5,7 +5,7 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [1.5.0-alpha.1] - Unreleased
 
-For macOS, Linux and the Steam Deck.
+For macOS, and untested for Linux and the Steam Deck.
 
 The changes since the original v1.1.2. Most come from
 [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward), whose version numbers this

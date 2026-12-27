@@ -12,7 +12,7 @@ each file is built.
 
 Before publishing:
 
-- Have someone start the Linux and Steam Deck files on a real machine, and correct what the text says about them.
+- Linux and the Steam Deck go out marked as untested. If someone tries one before then, correct the text.
 - Date the section in `CHANGELOG.md`.
 - Turn on GitHub Issues, or change the last section below.
 - Try moving the `assets` folder over from v1.1.2. If it works, say so under "Coming from v1.1.2".
@@ -20,7 +20,7 @@ Before publishing:
 
 ---
 
-**This is the first test version of Case West Recomp Forward**, which continues [wivi514's port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp) from v1.1.2. It has had many short automated tests on one Mac, but nobody has played it from start to finish yet. The Linux and Steam Deck versions pass automated checks, but nobody has played them at all. Expect problems, and keep a copy of your saves.
+**This is the first test version of Case West Recomp Forward**, which continues [wivi514's port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp) from v1.1.2. It has had many short automated tests on one Mac, but nobody has played it from start to finish yet. **The Linux and Steam Deck versions are untested:** they pass automated checks, but nobody has played them on any machine. If one does not work for you, please open an issue and use the original v1.1.2. Expect problems, and keep a copy of your saves.
 
 ## What is new since v1.1.2
 
@@ -41,8 +41,8 @@ See the [changelog](https://github.com/pmarcus93/Dead_Rising_2_Case_West_Xenon_R
 | system | download |
 |---|---|
 | Mac, M1 or newer, macOS 15 or later | `CaseWestRecompForward-macos-arm64.zip` |
-| Linux, 64-bit (Ubuntu 22.04 or newer, or equivalent) | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
-| Steam Deck | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
+| Linux, 64-bit (Ubuntu 22.04 or newer, or equivalent), **untested** | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
+| Steam Deck, **untested** | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
 
 Windows follows in a later version. Until then, use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2).
 

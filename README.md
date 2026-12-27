@@ -91,10 +91,13 @@ Get the file for your system from the [Releases](../../releases) page and unpack
 | system | file |
 |---|---|
 | Mac, M1 or newer, macOS 15 or later | `CaseWestRecompForward-macos-arm64.zip` |
-| Linux, x86-64 (Ubuntu 22.04 or newer, or equivalent) | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
-| Steam Deck | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
+| Linux, x86-64 (Ubuntu 22.04 or newer, or equivalent), **untested** | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
+| Steam Deck, **untested** | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
 
-The Linux and Steam Deck versions pass automated checks, but nobody has played them yet.
+**Untested** means that nobody has played it yet, on any machine. It passes automated checks, which
+cannot see the picture, hear the sound or use a controller. If it does not work for you, please
+[open an issue](../../issues) and use the
+[original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases).
 
 ### 2. Open it
 
