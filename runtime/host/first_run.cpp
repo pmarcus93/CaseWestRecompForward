@@ -12,7 +12,7 @@ namespace
 {
 namespace fs = std::filesystem;
 
-// A shipped STFS container is 825 MB. The threshold is 1 MB, not 800: the point is to
+// A shipped STFS container is 1.2 GB. The threshold is 1 MB, not 1,000: the point is to
 // tell a real package from the PUT_YOUR_GAME_HERE.txt marker and from a partially
 // copied file, and a tighter bound would refuse a legitimately different SKU. The
 // magic word is checked too, so a player who dropped in the wrong file gets told that
@@ -170,8 +170,8 @@ std::string Explain(Status s, const std::string& xexPath)
             "      " + HostPaths::Package().string() + "/\n"
             "\n"
             "  It is the file your Xbox 360 downloaded, normally at\n"
-            "      Content/0000000000000000/58410A8D/000D0000/<long hash, no extension>\n"
-            "  and it is about 825 MB. Copy the whole 58410A8D folder in if that is\n"
+            "      Content/0000000000000000/58410B00/000D0000/<long hash, no extension>\n"
+            "  and it is about 1.2 GB. Copy the whole 58410B00 folder in if that is\n"
             "  easier — this looks recursively.\n"
             "\n"
             "  This build ships no game data and cannot supply it.\n";
@@ -196,7 +196,7 @@ std::string Explain(Status s, const std::string& xexPath)
                "  Missing: " + xexPath + "\n"
                "  Package: " + pkg.string() + "\n"
                "\n"
-               "  Unpack it (825 MB in, 832 MB out, about 30 seconds):\n"
+               "  Unpack it (1.2 GB in, 1.2 GB out):\n"
                "      python3 " + (HostPaths::Tools() / "extract_stfs.py").string() +
                " \\\n          \"" + pkg.string() + "\" -o " +
                HostPaths::Game().string() + "\n";
