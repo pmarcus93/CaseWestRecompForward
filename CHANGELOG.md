@@ -5,10 +5,12 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [1.5.0-alpha.1] - Unreleased
 
+For macOS, Linux and the Steam Deck.
+
 The changes since the original v1.1.2. Most come from
 [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward), whose version numbers this
-project now follows. Everything here was measured on one Mac with an M4 Pro. The Windows, Linux and Steam Deck
-versions have not been built or tested yet.
+project now follows. Everything here was measured on one Mac with an M4 Pro. The Linux and Steam Deck versions pass
+automated checks without a graphics card, and nobody has played them yet. Windows follows in a later version.
 
 ### Freezes and crashes
 
