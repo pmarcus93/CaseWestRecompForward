@@ -8,14 +8,14 @@
 # has to be told three things podman on that machine never needed:
 #   the platform   without it an image is pulled or built for arm64, and the result is an
 #                  arm64 "release"
-#   the cores      three, because a build on more makes the Mac hot, or fewer if Docker's
+#   the cores      eight, or fewer if Docker has fewer or its
 #                  memory is small: a build with one compiler per core runs out of it.
 #                  `nproc` in the container follows the limit, and every -j is `nproc`.
 #   the names      `podman image exists` has no Docker spelling
 # With podman nothing is added: the commands are the ones the scripts always ran.
 #
 #   CW_CONTAINER=podman|docker   choose the engine (default: podman if installed, else docker)
-#   CW_CONTAINER_CPUS=N          cores a Docker container may use (default: 3, or one for
+#   CW_CONTAINER_CPUS=N          cores a Docker container may use (default: 8, or one for
 #                                each 1.25 GB of Docker's memory if that is fewer)
 #
 # Written for bash 3.2, which is what macOS has.
@@ -52,7 +52,7 @@ cw_container_init() {
     case $ncpu$mem in ''|*[!0-9]*) ncpu=0 ;; esac
     [ "$ncpu" -gt 0 ] || cw_die "docker is installed but its daemon does not answer: start Docker Desktop"
     cpus=$((mem / 1342177280))
-    [ "$cpus" -le 3 ] || cpus=3
+    [ "$cpus" -le 8 ] || cpus=8
     cpus=${CW_CONTAINER_CPUS:-$cpus}
     case $cpus in *[!0-9]*) cw_die "CW_CONTAINER_CPUS is '$cpus'; it must be a number" ;; esac
     [ "$cpus" -ge 1 ] || cpus=1
