@@ -12,7 +12,7 @@ each file is built.
 
 Before publishing:
 
-- Add a download row for each other system that is built, and correct "only for Macs" and the changelog's introduction.
+- Have someone start the Linux and Steam Deck files on a real machine, and correct what the text says about them.
 - Date the section in `CHANGELOG.md`.
 - Point the README's install steps at this release, and say there how to report a problem.
 - Turn on GitHub Issues, or change the last section below.
@@ -21,7 +21,7 @@ Before publishing:
 
 ---
 
-**This is the first test version of Case West Recomp Forward**, which continues [wivi514's port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp) from v1.1.2. It has had many short automated tests on one Mac, but nobody has played it from start to finish yet. Expect problems, and keep a copy of your saves.
+**This is the first test version of Case West Recomp Forward**, which continues [wivi514's port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp) from v1.1.2. It has had many short automated tests on one Mac, but nobody has played it from start to finish yet. The Linux and Steam Deck versions pass automated checks, but nobody has played them at all. Expect problems, and keep a copy of your saves.
 
 ## What is new since v1.1.2
 
@@ -42,22 +42,35 @@ See the [changelog](https://github.com/pmarcus93/Dead_Rising_2_Case_West_Xenon_R
 | system | download |
 |---|---|
 | Mac, M1 or newer, macOS 15 or later | `CaseWestRecompForward-macos-arm64.zip` |
+| Linux, 64-bit (Ubuntu 22.04 or newer, or equivalent) | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
+| Steam Deck | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
 
-This version is only for Macs. On Windows, Linux and the Steam Deck, use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2) for now.
+Windows follows in a later version. Until then, use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2).
 
 **You need your own copy of the game**, as its Xbox 360 package.
+
+**On a Mac:**
 
 1. Unpack the download.
 2. Open **Terminal**, type `xattr -dr com.apple.quarantine` and a space, drag the `CaseWestRecompForward` folder onto the window and press Enter. macOS blocks the app without this, because Apple has not notarized it.
 3. Open `CaseWestRecompForward.app`, choose **Install the Game** and pick your package. Then choose **Play**.
 
-The first start of a new version can stay black for a minute or more.
+**On Linux:** allow the AppImage to run (`chmod +x` on the file) and open it, or unpack the `.tar.zst` and open `cw_runtime`. Then choose **Install the Game**, pick your package and choose **Play**.
+
+**On a Steam Deck** there is no launcher: follow the README inside the download to add your game package.
+
+The first start of a new version can take a while. On a Mac, the window can stay black for a minute or more.
 
 ## Coming from v1.1.2
 
-This version uses the same saves and settings. Copy `~/Library/Application Support/Dead Rising 2 Case West` somewhere safe before you start. Install the game again from your package, as above.
+This version uses the same saves and settings. Before you start, copy this folder somewhere safe:
 
-**If you use a mod that adds zombie types**, the game can crash unless you start it from Terminal, in the game folder, with this line:
+- Mac: `~/Library/Application Support/Dead Rising 2 Case West`
+- Linux and Steam Deck: `~/.local/share/Dead Rising 2 Case West`
+
+Install the game again from your package, as above.
+
+**If you use a mod that adds zombie types**, the game can crash unless you set `CW_ZOMBIE_HEAP_GROWTH_MB=16`. On Linux and the Steam Deck, add it as a line in `cw_defaults.env`, next to `cw_runtime`; with the AppImage, set it in the terminal you start the game from. On a Mac, start the game from Terminal, in the game folder, with this line:
 
 ```
 CW_ZOMBIE_HEAP_GROWTH_MB=16 ./CaseWestRecompForward.app/Contents/MacOS/cw_runtime
