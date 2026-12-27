@@ -13486,7 +13486,8 @@ void FinalizePendingTextures()
     static const bool freeInline = EnvOn("CW_VK_TEX_FREE_INLINE");
     const size_t burst = s.frameJobs.size();
     const uint64_t freeT0 = CycNow();
-    if (!freeInline && burst >= 16)
+    const bool byWorker = !freeInline && g_gp;   // without the pool nobody would free them
+    if (byWorker && burst >= 16)
     {
         TexWorkTask task;
         task.retire = new std::vector<std::unique_ptr<TexDecodeJob>>(std::move(s.frameJobs));
@@ -13499,7 +13500,7 @@ void FinalizePendingTextures()
     s.frameJobs.clear();
     if (burst >= 100)
         fprintf(stderr, "[texasync] %zu textures in one frame, buffers freed %s: %.2f ms\n",
-                burst, freeInline ? "here (CW_VK_TEX_FREE_INLINE)" : "by a worker",
+                burst, byWorker ? "by a worker" : "here",
                 double(CycNow() - freeT0) / 1e6);
     s.pendingSlots.clear();
     std::lock_guard<std::mutex> lk(s.doneMx);
