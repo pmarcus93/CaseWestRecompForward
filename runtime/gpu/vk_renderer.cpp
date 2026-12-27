@@ -8992,9 +8992,7 @@ bool CreateDevice()
             want = std::min(deviceCap, uint32_t(std::max(16, atoi(env))));
         g_maxDescriptors = std::max(want, 256u);
         fprintf(stderr,
-                "[vk] bindless heap: %u slots (device allows %u). Slots are not "
-                "recycled yet, so a session that exhausts this serves the 1x1 white "
-                "dummy from then on.\n",
+                "[vk] bindless heap: %u slots (device allows %u)\n",
                 g_maxDescriptors, deviceCap);
     }
 
