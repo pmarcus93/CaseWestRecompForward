@@ -2528,4 +2528,43 @@ entry and this one:
 The uneven runs hold frames for 3 and 5 refreshes. In all of them the present call comes about 4.4 to
 7.2 ms before a refresh. That point drifts by about 0.1 ms every five seconds, so a run can also start
 even and turn uneven. The position is not the whole cause: one earlier run was even at 4.3 to 4.5 ms.
-Five runs a side are too few to say that either build is better. **Open.**
+Five runs a side are too few to say that either build is better. **Fixed in §40.**
+
+## §40: Frames stay even at 30 fps wherever the run starts (found here), 2026-12-27
+
+| | |
+|---|---|
+| **From** | Not an import. Case Zero's `present_pacing.cpp` has the same rule at `5afe659`. It was not tested there |
+| **Change** | A frame is late when it is shown later than this display's frames usually are, not later than a fixed limit. A margin that was needed is given up more slowly |
+| **Files** | `runtime/gpu/present_pacing.cpp`, `present_pacing.h`, `vk_renderer.cpp`, `tools/present_pacing_test.cpp` |
+| **Control** | `CW_VK_PACE_USUAL_DELAY=0`. Both sides are logged at the start |
+
+**Cause.** On this Mac every frame is shown one refresh after its target. The fixed limit is three quarters
+of a refresh, so every frame counted as late. Eight late frames in a row mean a display that ignores its
+targets, and then the learned margin is set to 0. So the pacer never learned that a frame needs more lead,
+and could not tell a frame that slipped a second refresh from one that did not.
+
+**How much lead a frame needs here**, from about 15,600 frames in the traces of §38 and §39:
+
+| target after the present call | slipped a second refresh |
+|---|---|
+| 11.5 to 14 ms | 69 to 80% |
+| 14.5 ms | 19% |
+| 15 ms or more | 0.1% or less |
+
+The lead a run starts with depends on its phase, which is why some runs were even and others not.
+
+**Checked:** a new test case models this display. With the fixed limit the worst start is 38.7% uneven, with
+the change 0.1%, for 1.2 ms more delay on average. The other pacing cases still pass.
+
+**Measured in the game, M4 Pro, title, fullscreen, in front, 120 Hz, 30 fps cap,** 36 s runs, scored after 12 s:
+
+| | frames held for exactly four refreshes |
+|---|---|
+| change on, 7 runs | 99.2, 99.6 and five times 100% |
+| `CW_VK_PACE_USUAL_DELAY=0`, 3 runs | 51.4, 60.0 and 100% |
+
+A run that starts too close shows each frame one refresh (8.3 ms) later from then on. It corrected itself
+within about 7 s of the first scheduled frame.
+
+**Owed:** play, other caps and refresh rates, Windows and Linux, and the same check in Case Zero.
