@@ -5875,6 +5875,9 @@ struct Renderer
     // one it meant by its own FORMAT: `k_24_8` and `k_24_8_FLOAT` are depth surfaces.
     std::unordered_map<uint32_t, Snapshot> snapshots;
     std::deque<RetiredImage> retired;   // see RetiredImage
+    // 2D texture slots whose image was replaced, with the frame that happened in: reusable
+    // on the same terms as a retired image.
+    std::deque<std::pair<uint64_t, uint32_t>> retiredSlots;
     uint32_t nextTextureSlot = 1; // slot 0 is the dummy
     // Descriptor set 2 is its OWN unbounded array of TextureCube views, so it has its own
     // slot space. Sharing `nextTextureSlot` would work but would waste the sparser heap's
@@ -11227,6 +11230,8 @@ void RefreshSnapshotView(VkCommandBuffer cb, Image& src, SnapshotView& view,
     Barrier(cb, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, aspect);
 }
 
+void BindDummyTextureSlot(bool isCube, uint32_t shaderDim, uint32_t slot);
+
 // See RetiredImage: queue an image for destruction once no in-flight or
 // in-recording command buffer can reference it, and clear the owner's handle.
 void RetireImage(Image& im)
@@ -11241,6 +11246,14 @@ void RetireImage(Image& im)
 // fence wait — the one moment the age arithmetic below is known true.
 void DrainRetiredImages()
 {
+    while (!R->retiredSlots.empty() &&
+           R->retiredSlots.front().first + R->framesInFlight + 1 <= R->frame)
+    {
+        // Off the image before the image is destroyed below, then free for the next texture.
+        BindDummyTextureSlot(false, 1, R->retiredSlots.front().second);
+        R->freeTextureSlots.push_back(R->retiredSlots.front().second);
+        R->retiredSlots.pop_front();
+    }
     while (!R->retired.empty() &&
            R->retired.front().retireFrame + R->framesInFlight + 1 <= R->frame)
     {
@@ -11777,6 +11790,7 @@ struct TexUploadWork
     std::vector<VkBufferImageCopy> copies;
     uint32_t levelCount = 1;
     bool decodeFailed = false;
+    bool forceReuse = false;    // CW_VK_TEX_FORCE_REUSE
     bool createImageOnWorker = false;
     bool imageFailed = false;
     Image image;
@@ -11883,6 +11897,44 @@ uint64_t MipSourceUpperBound(const xenos::TextureFetch& t, uint32_t blockDim,
         total += uint64_t(lPitch) * lRows * bytesPerUnit;
     }
     return total;
+}
+
+// CW_VK_TEX_FORCE_REUSE=1: THE POSITIVE CONTROL for the rebuild in FinishDecodedTexture. The
+// defect needs a texture with a short chain to land on the address, size and format of one
+// with a long chain, which took 5 to 15 minutes of play on Case Zero. This makes every
+// short-chained DXT1 or DXT5 texture such a case at once: its first image gets a full chain
+// whose missing levels are solid MAGENTA, standing in for the previous owner, and the next
+// check refreshes it. Magenta left on screen is the defect; with the rebuild there must be
+// none.
+bool TexForceReuse()
+{
+    static const bool on = EnvOn("CW_VK_TEX_FORCE_REUSE");
+    return on;
+}
+void ForceReuseLevels(TexUploadWork& w)
+{
+    const xenos::TextureFetch& t = w.t;
+    if (!w.forceReuse || w.layers != 1 || w.decodeFailed ||
+        (t.format != xenos::kFmt_DXT1 && t.format != xenos::kFmt_DXT4_5))
+        return;
+    w.forceReuse = false;
+    for (uint32_t level = w.levelCount; level <= t.mipMax && level < 16; ++level)
+    {
+        const uint32_t lw = t.width >> level, lh = t.height >> level;
+        if (lw < 4 || lh < 4)
+            break;
+        VkBufferImageCopy c{};
+        c.bufferOffset = w.pixels.size();
+        c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
+        c.imageExtent = { lw, lh, 1 };
+        w.copies.push_back(c);
+        static const uint8_t kBlock[16] = { 0xFF, 0xFF, 0, 0, 0, 0, 0, 0,
+                                            0x1F, 0xF8, 0x1F, 0xF8, 0, 0, 0, 0 };
+        for (uint32_t n = ((lw + 3) / 4) * ((lh + 3) / 4); n; --n)
+            w.pixels.insert(w.pixels.end(), kBlock + 16 - w.bytesPerUnit, kBlock + 16);
+        w.levelCount = level + 1;
+        w.forceReuse = true;        // it did something, so the entry must be refreshed
+    }
 }
 
 uint32_t AllocateTextureSlot(bool isCube, bool& slotFromCounter)
@@ -12605,6 +12657,7 @@ void DecodeTextureCore(TexUploadWork& w)
         w.decGuardNs += CycNow() - gT0;
     }
     w.faceDstBytes = faceDstBytes;
+    ForceReuseLevels(w);
     if (w.createImageOnWorker)
     {
         const uint64_t imT0 = CycNow();
@@ -12859,6 +12912,40 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         }
     }
 
+    // A CHAIN OF ANOTHER LENGTH NEEDS ANOTHER IMAGE (Case Zero #63). The cache key is a
+    // descriptor, so the image may have been built for another texture that lived at this
+    // address with the same size and format, and a refresh writes only the levels the NEW
+    // texture decodes: the rest keep the previous owner's pixels, and those levels are what
+    // anything not close to the camera samples. On Case Zero it was a held crowbar, whose
+    // mostly black colour map ends its chain at level 0: in an eight-level image it drew seven
+    // levels of something else. With MORE levels than the image there is nowhere to put them.
+    // Build a new image in a new slot, and give the old pair up once no frame can be using it.
+    // CW_VK_NO_LEVEL_REBUILD=1 is the control.
+    if (refresh && cached && layers == 1 &&
+        uint32_t(copies.size()) != cached->image.levels &&
+        pixels.size() <= StagingUsableBytes())
+    {
+        static const bool noRebuild = EnvOn("CW_VK_NO_LEVEL_REBUILD");
+        if (copies.size() < cached->image.levels)
+            COUNT("texture: refreshed with FEWER levels than its image");
+        else
+            COUNT("texture: refreshed with MORE levels than its image");
+        if (!noRebuild)
+        {
+            COUNT("texture: image rebuilt, the new chain has another length");
+            R->retiredSlots.push_back({ R->frame, cached->slot });
+            g_texLiveBytes -= cached->image.bytes;
+            RetireImage(cached->image);
+            if (!g_flatCacheOff)
+                R->textures.Erase(key);
+            else
+                R->texturesMap.erase(key);
+            TexGenBump();   // the memo holds entry pointers and slots
+            cached = nullptr;
+            refresh = false;
+        }
+    }
+
     // The refresh arm: same image, same slot, new pixels. No allocation, so it can run
     // every fetch without exhausting the bindless heap.
     if (refresh && cached)
@@ -12878,12 +12965,12 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         if (pixels.size() <= StagingUsableBytes())
         {
             Image& img = cached->image;
-            // A REFRESH WRITES EVERY LEVEL THE IMAGE HAS, not just the base. The cached
-            // image was built with whatever level count its first upload could locate,
-            // and a re-upload that refilled level 0 alone would leave the levels below
-            // it holding the bytes the recycled address used to carry — which is
+            // A REFRESH WRITES EVERY LEVEL THE IMAGE HAS, not just the base. A level left
+            // out would hold the bytes the recycled address used to carry, which is
             // precisely the stale-texture class part 38 closed, reintroduced one mip
-            // down where nothing close up would ever show it.
+            // down where nothing close up would ever show it. A chain of another length
+            // was given a new image above, so the clamp only cuts anything under
+            // CW_VK_NO_LEVEL_REBUILD=1.
             std::vector<VkBufferImageCopy> use(
                 copies.begin(),
                 copies.begin() + std::min<size_t>(copies.size(), img.levels));
@@ -12969,7 +13056,7 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
     // keyed on. See TextureEntry for why the cache needs both.
     entry.va = va;
     entry.srcBytes = srcBytes;
-    entry.guard = w.guard;
+    entry.guard = w.forceReuse ? ~w.guard : w.guard;
     // ...and that guard IS this frame's validation. A texture uploaded during a frame is
     // fetched again by later draws of the same frame, and without this stamp the very
     // first of those re-hashes bytes that were read a few microseconds ago. Same `frame +
@@ -14122,6 +14209,7 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         w.va = va;
         w.shaderDim = shaderDim;
         w.base = base;
+        w.forceReuse = !refresh && TexForceReuse();
     };
 
     // The first-sight texture path: snapshot the source and hand the decode to the
