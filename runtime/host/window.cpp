@@ -2292,10 +2292,11 @@ bool Host_RunLauncher(const std::string& xexPath)
         PaintLauncher(win, ren, SettingsMenu::DrawLauncher(machine, cur, busy));
     };
     auto failed = [&](UiStr title, const std::string& line, const std::string& line2) {
-        // The box holds 54 characters a line; an error from the system can be longer.
+        // The box holds 54 characters a line; an error from the system can be longer. The
+        // detail in brackets goes first, and the log keeps it all.
         problem.kind = SettingsMenu::LauncherBox::Problem;
         problem.title = UiText(title);
-        problem.line = line.substr(0, 54);
+        problem.line = (line.size() > 54 ? line.substr(0, line.find(" (")) : line).substr(0, 54);
         problem.line2 = line2.substr(0, 54);
         fprintf(stderr, "[launcher] %s: %s %s\n", problem.title.c_str(), line.c_str(),
                 line2.c_str());
