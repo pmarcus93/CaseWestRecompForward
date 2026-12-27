@@ -5646,6 +5646,7 @@ struct Renderer
         // CW_VK_PACE_LOW_LATENCY=0 turns this off: how far ahead a frame is scheduled
         // then follows the frame period again, not what the frame needs.
         bool lowLatency = true;
+        bool usualDelay = true;     // CW_VK_PACE_USUAL_DELAY=0: late means a fixed limit
         PresentPacing::LeadControl lead;
         // The relative form's schedule, by present id: how many refreshes each present was
         // asked to hold its predecessor for, and whether it had the slack to make it. With
@@ -8274,7 +8275,7 @@ static void Pace_Observe(uint64_t a, uint64_t targetNs)
             }
         }
     }
-    const bool late = targetNs && PresentPacing::LateOnDisplay(a, targetNs, Pace_Policy());
+    const bool late = targetNs && P.lead.Late(a, targetNs, Pace_Policy());
     P.lateTargets += late;
     if (targetNs && P.lowLatency)
         P.lead.NoteShown(late, Pace_Policy());
@@ -8496,6 +8497,7 @@ PaceRequest Pace_Target()
         P.sched.Reset();
         P.cadence.Reset();
         P.lead = {};
+        P.lead.judgeByUsual = P.usualDelay;
     }
     if (pol.mode == PresentPacing::Mode::Off)
         return req;
@@ -9169,6 +9171,11 @@ bool CreateDevice()
     // =0 is the control for the short lead (present_pacing.h, LOW LATENCY).
     if (const char* l = Env("CW_VK_PACE_LOW_LATENCY"))
         R->pace.lowLatency = atoi(l) != 0;
+    if (const char* u = Env("CW_VK_PACE_USUAL_DELAY"))
+        R->pace.usualDelay = atoi(u) != 0;
+    fprintf(stderr, "[pace] a frame is late against %s (CW_VK_PACE_USUAL_DELAY=%d)\n",
+            R->pace.usualDelay ? "the display's usual delay" : "a fixed limit",
+            int(R->pace.usualDelay));
     {
         const char* e = Env("CW_VK_PRESENT_PACING");
         R->pace.pacing = !(e && atoi(e) == 0);
