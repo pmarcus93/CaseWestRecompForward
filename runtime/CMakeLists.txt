@@ -399,7 +399,8 @@ add_executable(cw_runtime
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
     gpu/d3d_draw_stub.cpp
-    host/pacing_graph.cpp            # the F6 frame pacing graph and CW_PACING_LOG (Case Zero #16, #24)
+    host/pacing_graph.cpp            # the F6 performance panel: the frame pacing graph, CW_PACING_LOG...
+    host/perf_stats.cpp              # ...and the CPU, GPU, memory and heat under it (Case Zero #37)
     host/settings.cpp                # the Visuals panel's persistent store (imported from Case Zero part 60)
     host/settings_menu.cpp           # the rows the launcher and the in-game panel share
     host/settings_menu_draw.cpp      # where they are drawn and clicked
@@ -610,6 +611,13 @@ target_include_directories(cw_runtime PRIVATE
 
 target_link_libraries(cw_runtime PRIVATE ppc_image cw_runtime_pgo_iface)
 
+# The performance panel's HEAT reading (host/perf_stats.cpp) is an Objective-C call.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/device_heat_apple.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework Foundation")
+endif()
+
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.
 # They live in kernelbase.dll and are NOT exported by kernel32.lib — the import
@@ -759,6 +767,22 @@ add_executable(settings_menu_test EXCLUDE_FROM_ALL
     host/settings_menu.cpp host/settings_menu_draw.cpp host/settings.cpp
     host/refresh_caps.cpp host/ui_strings.cpp host/ui_font.cpp)
 target_include_directories(settings_menu_test PRIVATE host)
+
+# THE PERFORMANCE PANEL'S CHECKS, neither needing a window: what is drawn for given readings
+# (tools/perf_panel_test.cpp) and the readings themselves (tools/perf_stats_test.cpp).
+add_executable(perf_panel_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_panel_test.cpp
+    host/pacing_graph.cpp host/ui_font.cpp)
+target_include_directories(perf_panel_test PRIVATE host)
+add_executable(perf_stats_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_stats_test.cpp host/perf_stats.cpp)
+target_include_directories(perf_stats_test PRIVATE host
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+    $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+if(APPLE)
+    target_sources(perf_stats_test PRIVATE host/device_heat_apple.mm)
+    target_link_libraries(perf_stats_test PRIVATE "-framework Foundation")
+endif()
 
 # THE CRASH REPORT'S HOST CALL STACK (tools/crash_stack_test.cpp), checked with a real fault in
 # a child process. Apple only, like that part of the report; not built by default.

@@ -72,6 +72,7 @@ struct State
                                 // ExGetXConfigSetting(3,9)), so the pre-boot
                                 // launcher is its home (part 11, from CZ part 99).
     CzPadLayout padLayout = CzPadLayout::Auto;
+    bool perfPanel = false;
 };
 
 // The frame cap: 0 (OFF) or 20..500 fps. The menu offers the caps this screen's refresh
@@ -123,13 +124,14 @@ void SaveLocked()
             "shadow_bias_x100=%d\n" // SHADOW BIAS in hundredths: 25..100 step 25, 100 = OG
             "mouse_sens=%d\n"     // 1..10
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
-            "controller_layout=%d\n", // 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo
+            "controller_layout=%d\n" // 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo
+            "perf_panel=%d\n",      // 1 = the frame graph and the CPU/GPU readings (F6)
             int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
             g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
             g_state.fov, g_state.aspect, g_state.rtShadows, g_state.crowdLodX10,
             g_state.shadowBiasX100,
             g_state.mouseSens,
-            g_state.language, int(g_state.padLayout));
+            g_state.language, int(g_state.padLayout), g_state.perfPanel ? 1 : 0);
     fclose(f);
 }
 
@@ -224,6 +226,8 @@ void Settings_Load(const std::string& path)
             g_state.mouseSens = int(v);
         else if (!strcmp(key, "controller_layout") && v >= 0 && v <= 3)
             g_state.padLayout = CzPadLayout(v);
+        else if (!strcmp(key, "perf_panel"))
+            g_state.perfPanel = v != 0;
         else if (!strcmp(key, "language"))
         {
             // Only the six IDs whose banks the disc carries. 3 (de) and 8 (zh)
@@ -435,6 +439,19 @@ void Settings_SetLanguage(int id)
     SaveLocked();
 }
 
+bool Settings_PerfPanel()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.perfPanel;
+}
+
+void Settings_SetPerfPanel(bool on)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.perfPanel = on;
+    SaveLocked();
+}
+
 CzPadLayout Settings_PadLayout()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -469,7 +486,8 @@ CzSettingsDefaults Settings_Defaults()
 {
     const State d;
     return { d.displayMode, d.resW, d.resH, d.vsync, d.shadowTier, d.msaa, d.fpsCap, d.fov,
-             d.crowdLodX10, d.shadowBiasX100, d.mouseSens, d.language, d.padLayout };
+             d.crowdLodX10, d.shadowBiasX100, d.mouseSens, d.language, d.padLayout,
+             d.perfPanel };
 }
 
 const uint32_t kStandardRes[][2] = {

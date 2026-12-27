@@ -65,7 +65,7 @@ static void Load(const std::string& lines)
         << "\nfps_cap=" << d.fpsCap << "\nfov=" << d.fov << "\nrt_shadows=0\ncrowd_lod_x10="
         << d.crowdLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmouse_sens="
         << d.mouseSens << "\nlanguage=" << d.language << "\ncontroller_layout="
-        << int(d.padLayout) << "\n" << lines;
+        << int(d.padLayout) << "\nperf_panel=" << d.perfPanel << "\n" << lines;
     Settings_Load(g_file.string());
 }
 
@@ -270,7 +270,8 @@ static void Values()
                Settings_ShadowTier() == 1 && Settings_Msaa() == 4 && Settings_FpsCap() == 90 &&
                Settings_Fov() == -3 && Settings_CrowdLodX10() == 5 &&
                Settings_ShadowBiasX100() == 100 && Settings_MouseSens() == 8 &&
-               Settings_Language() == 5 && Settings_PadLayout() == CzPadLayout::Auto;
+               Settings_Language() == 5 && Settings_PadLayout() == CzPadLayout::Auto &&
+               !Settings_PerfPanel();
     };
     Check(kept(), "an old settings file loads with every value kept");
     const auto written = fs::last_write_time(g_file);

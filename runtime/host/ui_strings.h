@@ -31,6 +31,7 @@ enum class UiStr
     PadLayout,
     MouseSensitivity,
     Subtitles,
+    PerfPanel,
     // what each row does, one line
     HelpResolution,
     HelpDisplayMode,
@@ -44,6 +45,7 @@ enum class UiStr
     HelpPadLayout,
     HelpMouseSensitivity,
     HelpSubtitles,
+    HelpPerfPanel,
     // what each tab holds, shown while the player is on the tabs
     HelpTabDisplay,
     HelpTabGraphics,

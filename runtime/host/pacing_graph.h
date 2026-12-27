@@ -1,7 +1,9 @@
-// The real-time frame pacing graph (F6, or CW_PACING_GRAPH=1 to start with it shown):
-// the interval between consecutive frames as the DISPLAY showed them, one bar per frame,
-// over guide lines at 1, 2, 3... display refreshes. Taken from Case Zero
-// (#16, #24).
+// The performance panel (F6, the settings menu's PERFORMANCE PANEL row, or CW_PACING_GRAPH=1
+// to start with it shown): the frame pacing graph, and under it what each part of the
+// machine is doing (host/perf_stats.h). Taken from Case Zero (#16, #24, #37).
+//
+// The graph is the interval between consecutive frames as the DISPLAY showed them, one bar
+// per frame, over guide lines at 1, 2, 3... display refreshes.
 //
 // ON MACOS THESE ARE NOT DISPLAY TIMES. MoltenVK completes present_wait when the GPU has
 // finished, not when the frame is shown (measured in Case Zero, 10-13 ms after the present
@@ -58,7 +60,8 @@ void Toggle();
 
 // The panel's logical size; Render draws it at an integer `scale`.
 constexpr int kLogicalW = 300;
-constexpr int kLogicalH = 128;
+constexpr int kGraphH = 128;    // the graph; the readings are below it
+constexpr int kLogicalH = 204;
 
 struct Info
 {

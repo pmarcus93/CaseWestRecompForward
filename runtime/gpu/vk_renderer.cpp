@@ -9,6 +9,7 @@
 #include "present_pacing.h"
 #include "vd.h"
 #include "../host/pacing_graph.h"
+#include "../host/perf_stats.h"
 #include "shader_translator.h"
 #include "drawid_ps_spv.h"
 #include "null_ps_spv.h"   // CW_VK_NULL_PS (part 106's measurement arm)
@@ -17524,16 +17525,18 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             R->swap.bgValid = false;
     }
 
-    // THE F6 PACING GRAPH (host/pacing_graph.h), top-left, at an integer scale of its
-    // 300x128 logical size (2x from 1080 lines). Opaque, so a buffer-to-image copy is the
-    // whole composite. Drawn before the XenonLive overlay, which may cover it.
+    // THE F6 PERFORMANCE PANEL (host/pacing_graph.h), top-left, at an integer scale of its
+    // logical size: 2x from 1080 lines, and never over a third of the width.
+    // Opaque, so a buffer-to-image copy is the whole composite. Drawn before the XenonLive overlay, which may cover it.
     if (PacingGraph::Visible())
     {
         const bool bgra = R->swap.format == VK_FORMAT_B8G8R8A8_UNORM ||
                           R->swap.format == VK_FORMAT_B8G8R8A8_SRGB;
         const bool rgba = R->swap.format == VK_FORMAT_R8G8B8A8_UNORM ||
                           R->swap.format == VK_FORMAT_R8G8B8A8_SRGB;
-        const int scale = std::max(1, int(R->swap.height) / 540);
+        const int scale =
+            std::max(1, std::min(int(R->swap.height) / 540,
+                                 int(R->swap.width) / (3 * PacingGraph::kLogicalW)));
         const uint32_t gw = uint32_t(PacingGraph::kLogicalW * scale);
         const uint32_t gh = uint32_t(PacingGraph::kLogicalH * scale);
         if (!(bgra || rgba))
@@ -17565,7 +17568,11 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
                 info.refreshHz = Host_DisplayRefreshHz();
                 const int us = Vd_VblankPeriodUs();
                 info.capFps = us > 1000 ? int(std::lround(500000.0 / us)) : 0;
+                const auto drawStart = std::chrono::steady_clock::now();
                 PacingGraph::Render(stage.mapped, int(gw), int(gh), scale, bgra, info);
+                PerfStats::PanelCost(std::chrono::duration<double, std::milli>(
+                                         std::chrono::steady_clock::now() - drawStart)
+                                         .count());
                 VkBufferImageCopy up{};
                 up.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
                 up.imageOffset = { 8, 8, 0 };
@@ -17756,6 +17763,8 @@ void PresentSwapchain()
             PacingGraph::AddSample(cpuMs, PacingGraph::Source::Cpu);
         }
         lastCall = now;
+        if (PacingGraph::Visible())
+            PerfStats::Frame(g_gpuNsOfFrame);
         // The same cap the graph's title shows (Vd_VblankPeriodUs is half the cap's
         // period). R->frame and drawsThisFrame still describe the frame just presented:
         // BeginFrame resets them for the next one.

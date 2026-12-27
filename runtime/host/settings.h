@@ -155,6 +155,11 @@ int  Settings_Language();
 int  Settings_EffectiveLanguage();
 void Settings_SetLanguage(int id);
 
+// PERFORMANCE PANEL: the frame graph with the CPU, GPU, memory and heat readings
+// (host/pacing_graph.h). F6 is the same switch; the row is for a machine with no keyboard.
+bool Settings_PerfPanel();
+void Settings_SetPerfPanel(bool on);
+
 // CONTROLLER LAYOUT: whose names and shapes the button prompts carry. It never moves a
 // button: every pad is read by position (host/window.cpp, ReadPadsByPosition). AUTO takes
 // what SDL says about the pad that is plugged in (Host_PadLayout); the other three are for
@@ -194,6 +199,7 @@ struct CzSettingsDefaults
     bool vsync;
     int shadowTier, msaa, fpsCap, fov, crowdLodX10, shadowBiasX100, mouseSens, language;
     CzPadLayout padLayout;
+    bool perfPanel;
 };
 CzSettingsDefaults Settings_Defaults();
 

@@ -57,7 +57,7 @@ enum class Row : int
 {
     Resolution, DisplayMode, VSync, FrameCap, FieldOfView,
     Shadows, ShadowBias, Msaa, ZombieDetail,
-    PadLayout, MouseSensitivity, Subtitles,
+    PadLayout, MouseSensitivity, Subtitles, PerfPanel,
     Count   // also "no row": the player is on the tabs
 };
 
