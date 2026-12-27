@@ -8,8 +8,7 @@
 #
 # Every function here MUST carry a tripwire in runtime/cpu/local_register_tripwires.cpp
 # before an option in its groups is turned on (the tool checks), so "unreachable" is a
-# claim a run can refute out loud instead of a silent wrong value. That file does not
-# exist yet: the only option on, skip_msr, does not use this list.
+# claim a run can refute out loud instead of a silent wrong value.
 #
 # How each was judged (2026-12-25, on this image and on a ppc/ generated with every
 # option OFF; the full account is in docs/register-hazards.md):

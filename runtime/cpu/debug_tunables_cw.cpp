@@ -743,8 +743,7 @@ void DebugTunables_PumpDebugMenu(PPCContext& ctx, uint8_t* base)
         {
             fprintf(stderr, "[debug] menu action '%s' -> callback %08X\n", label, callback);
             ctx.r3.u64 = 1;
-            ctx.ctr.u64 = callback;
-            PPC_CALL_INDIRECT_FUNC(ctx.ctr.u32);
+            PPC_CALL_INDIRECT_FUNC(callback);
         }
     }
     else if (vtable == kVtSelector)
