@@ -2870,3 +2870,149 @@ The packet walk and the GPU do not change, as expected. Nothing was measured wit
 Power Mode.
 
 **Owed:** a full play session with movies without a tripwire, frame rate without the cap, Windows and Linux.
+
+## §XX: One barrier pair for a batch of texture uploads (Case Zero #59: `ade64d4`, `2ba0521`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `ade64d4` (barriers), `2ba0521` (buffers freed on a worker) |
+| **Change** | A batch of new textures gets one barrier before all its copies and one after. The memory used to decode 16 or more textures is freed by a worker |
+| **Why** | MoltenVK ends its copy encoder at every barrier, so each texture had an encoder of its own. This matters in a frame where many textures are new, such as the first one after a loading screen |
+| **Files** | `runtime/gpu/vk_renderer.cpp` |
+| **Guest addresses** | None |
+
+| Control | What it brings back | In the log |
+|---|---|---|
+| `CW_VK_TEX_BARRIER_EACH=1` | A barrier pair for each texture | `[vk] texture upload barriers:` at the start, on both sides |
+| `CW_VK_TEX_FREE_INLINE=1` | The draw thread frees the memory before the submit | `[texasync] N textures in one frame, buffers freed ...: N ms`, for 100 textures or more |
+
+**What differs from Case Zero:**
+
+* **The workers really do the freeing.** After it hands the memory over, the draw thread waits for the last staging
+  copies, and helps with whatever is in the queue. In Case Zero that includes the memory it just handed over. Here it
+  leaves that to the workers. In a test of the queue alone, Case Zero's rule gave about two thirds of the buffers back
+  to the draw thread.
+* The transfer queue stays off by default here (§33). Its batches are recorded by the same code.
+
+**Measured by Case Zero, not here** (M4 Pro, 30 fps, 720p): the first frame of the world was on screen for 67 ms with
+a pair for each texture and 50 ms with one pair. Freeing on a worker changed nothing on screen.
+
+**Checked:** builds on macOS, `--smoke` passes. Two throwaway tests on code taken from the file: 2,000 random
+batches keep the layout, the copy order and one entry for each image in a barrier call, and 700 textures make 2
+barrier calls instead of 1,400. That test fails when a repeated texture does not start a new group. The worker queue
+ran 11,680 jobs under the thread, address and undefined behaviour sanitizers with no wrong byte.
+
+**Owed:** a run under the validation layer with synchronization checks, a loading screen on both sides, Windows and
+Linux.
+
+## §YY: The game's sound stays out of a DualSense on Windows (Case Zero #53: `e66cdbc`), 2026-12-27
+
+**Not built and not run on Windows.** The Windows calls are Case Zero's and were tested there.
+
+| | |
+|---|---|
+| **Change** | While the default output is a PlayStation pad, the game plays through another output of the computer. Any other default is followed as before. The Windows setting is not changed |
+| **Why** | A DualSense on a USB cable is also a sound card. Windows can make it the default output, and then the game is silent |
+| **Files** | `runtime/audio/audio_route_win.cpp`, `audio_route_win.h` and `audio_route_pick.h` (new), `audio_out.cpp`, `runtime/CMakeLists.txt`, `tools/audio_route_test.cpp` (new) |
+| **Guest addresses** | None |
+| **Control** | `CW_PAD_SPEAKER=1`: the pad gets the sound, which also serves headphones plugged into it |
+
+The output is checked once a second, so a pad connected during play is noticed. The log says
+`[audio] the default output is a controller; using '...'`.
+
+**What differs from Case Zero:** the choice of an output is in a file of its own without Windows calls, so it can be
+tested anywhere. The iPad code is not taken. On other systems only the text of the `[audio] output open` line changes.
+
+**Measured by Case Zero, not here:** with the pad as the default output, sound reached only the pad with the control
+and only the speakers without it. The pad was connected before the start.
+
+**Checked, on a Mac:** `audio_route_test` passes, and fails with either of two faults put in on purpose. The code that
+changes the output during play ran with SDL's silent driver and invented answers from Windows: it moved to the other
+output, kept it when SDL did not know a name, and went back to the default. The game builds and passes `--smoke`.
+
+**Owed:** a Windows build, then a DualSense on USB, connected before the start and during play, on both sides.
+
+## §ZZ: A question to the audio thread is answered at once (Case Zero #57: `2427551`, `e67f697`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `2427551`, `e67f697` (only the two right sleeps are touched), `c02ead3` (on by default). The rest of that pull request is not taken |
+| **Change** | When a thread waits for an answer from the audio thread, the audio thread's sleep is interrupted. It reads its messages, then sleeps until its next tick as before |
+| **Why** | The audio thread reads its messages once every 10 ms tick, so each question could cost the main thread a whole tick. Questions in a row cost one each |
+| **Files** | `runtime/cpu/audio_ask.cpp` (new), `runtime/CMakeLists.txt`, `tools/audio_ask_test.cpp` (new) |
+| **Control** | `CW_AUDIO_ASK_FAST=0`. The log names the side in use |
+| **To compare** | `CW_AUDIO_ASK_TRACE=1`, on both sides: `[audioask] 10 s: N questions, N ms in all, longest N ms, N of 3 ms or more` |
+
+**Guest addresses**, all found in this image. Four functions have the same instructions as Case Zero's over their
+whole length, apart from addresses, and each is the only match in the image:
+
+| Function | Here | Case Zero | Evidence |
+|---|---|---|---|
+| Audio thread loop | `sub_827EEDE0` | `sub_82761740` | 92 of 92 instructions, one match. `sub_827EF720` creates a thread at this address with the name "Audio Thread". 160 byte frame in both |
+| One turn of the wait | `sub_8279BC68` | `sub_82710568` | 34 of 34, one match. One caller, the wait below. 96 byte frame, ends in a 1 ms sleep |
+| Sleep | `sub_827773D0` | `sub_82787908` | 5 of 5, one match. Called for the tick in the loop and for the 1 ms in the turn, once in each. It has no frame, which is how the two are told apart |
+| Read the messages | `sub_827DE9B0` | `sub_82753B68` | **Not the same code:** 104 instructions here, 102 there. Found from the loop, which calls both at the same two places and nothing else in the image calls it. The two extra instructions pass a message number by its address. It takes only the audio system, as there |
+| Ask and wait | `sub_827DEB50` | `sub_82753D00` | 110 of 110, one match. Same structure offsets. Only timed here |
+
+The object that owns the thread is one field larger here from +0x88 on. The hooks read no field of it.
+
+**What differs from Case Zero:** the time spent in the two sleeps still counts as sleep in the `[fps]` line, and the
+trace line is new. Case Zero measured with its hitch recorder, which is not here.
+
+**Measured by Case Zero, not here:** 13 questions in a row took about 130 ms in one frame, and 155 to 167 ms of
+waiting in the frame that quits to the main menu became 0.8 ms. That last frame got little shorter, because the time
+came back as waiting for the renderer (`docs/renderer-idle-wait.md`).
+
+**Checked:** `--smoke` passes, and each hook is in the program once. `audio_ask_test` runs the hooks against a model of
+the title's loop: 100 questions in a row take about 1 ms, and about 1,270 ms with the control. The ticks keep their
+distance and no message is read during an update. It passes under the thread sanitizer, and fails with each of three
+faults put in on purpose.
+
+**Owed:** the game itself, on both sides, then a play session with sound, Windows and Linux.
+
+## §WW: The log names the heap that runs out (Case Zero: `5e6fa84`, `34ff589`), 2026-12-27
+
+| | |
+|---|---|
+| **From** | `5e6fa84`, `34ff589` |
+| **Change** | A failed allocation logs the heap's number and name, the bytes asked, and the free and largest free bytes, at most six lines for each heap. No heap size changes |
+| **Why** | When a heap is full the title's allocator reads the block it did not get, at guest 0x1C, and the game crashes. The crash report cannot say which heap it was |
+| **Files** | `runtime/cpu/heap_watch.cpp` (new), `runtime/CMakeLists.txt`, `tools/heap_watch_test.cpp` (new) |
+| **To measure** | `CW_HEAP_WATCH=1`: each heap once with its size, then each new low of its largest free block of 1% of the heap or more, at most once a second. It walks the free lists under the title's lock, so take no frame times from such a run |
+
+The lines:
+
+```
+[gameheap] out of memory: heap N "name" (size S): asked A bytes, free F, largest free L
+[heapwatch] T s heap N "name": size S, free F, largest free L (first)
+```
+
+**Guest addresses**, all found in this image. Case Zero's allocator family has no match here by instruction shape, so
+each was read from the code:
+
+| What | Here | Evidence |
+|---|---|---|
+| Allocator | `sub_82791878` | Size in r3, flags in r4, heap in r5. Takes the heap lock, calls one of the two block finders with the heap number, and reads the block's address at +0x1C of what it got, also when it got nothing |
+| Block finders | `sub_82790438`, `sub_82790560` | Only the allocator calls them. When no free block fits they release the lock, call the report below and return 0 |
+| Report of a full heap | `sub_8278ED00` | Size in r3, heap in r4. Only the two finders call it, once each. Prints `out of memory! heap: = %d "%s", size requested = %d, total_free = %d, largest_free = %d`, unless the byte at `0x82A02F0C` is set. That byte is 1 in the image, so the title says nothing |
+| Total free bytes | `sub_82788FE0` | The report passes its answer as `total_free` |
+| Largest free block | `sub_82788F28` | The report passes its answer as `largest_free`, with 16 as the alignment |
+| Heap lock | `0x82AA1B90` | Both queries take it with `sub_8285B3E0` and release it with `sub_827772E8`, which are the system's critical section calls. A thread may take it again |
+| Sizes, names | `0x82A88180`, `0x82A055A0` | `sub_82790278` makes a heap and stores its r4 (size) and r5 (name) there by heap number. Its callers pass "Streaming world heap", "SW Texture heap" and "Zombie heap" in r5. `sub_82782E20` removes a heap and sets its size to 0 |
+
+**What differs from Case Zero:** there the line comes from the title's assert in the allocator. The allocator here has
+no such assert, so the hook is on the title's own report. The numbers of one line are read under one hold of the lock.
+A heap that is removed and made again with another size or name starts again in the watch.
+
+**Limits:** the bytes asked are rounded up to 16 by the allocator. Free blocks inside a heap's pools of
+small blocks do not count as free. A name made at run time shows as `?`. The last 1% of a heap can be used without a
+`[heapwatch]` line.
+
+**Checked:** `--smoke` passes. `heap_watch_test` runs the hooks against invented heaps, with and without the watch, and
+fails with each of six faults put in on purpose. A throwaway program ran them on the title's own allocator, heap maker
+and queries with the real image in memory: of a 4 MB heap with 1,193,776 bytes free, 3,000,000 bytes failed with the
+right line, 1,193,777 failed, and exactly 1,193,776 were given.
+
+**Owed:** the game itself. A play session with `CW_HEAP_WATCH=1` through the largest areas, to see how low the
+"Streaming world heap" gets. Case Zero found 1.3 MB of its heap free after loading the street of Case 0-2, and
+made it 8 MB larger for that reason. Case West's is not measured and not changed.

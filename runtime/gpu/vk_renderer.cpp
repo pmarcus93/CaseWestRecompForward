@@ -7584,8 +7584,26 @@ uint64_t g_barrierN = 0, g_barrierWide = 0, g_wawN = 0;
 // Returns true when it actually issued a transition. Callers that WRITE the image need to
 // know: two writes with no transition between them get no dependency at all from this
 // function, which is a real race — see `TransferWriteBarrier`.
+//
+// Image barriers collected to go out as ONE vkCmdPipelineBarrier. The stage masks are the
+// union of what each barrier alone would have used; the access masks stay per image.
+struct BarrierBatch
+{
+    std::vector<VkImageMemoryBarrier> barriers;
+    VkPipelineStageFlags src = 0, dst = 0;
+    void Issue(VkCommandBuffer cmd)
+    {
+        if (!barriers.empty())
+            vkCmdPipelineBarrier(cmd, src, dst, 0, 0, nullptr, 0, nullptr,
+                                 uint32_t(barriers.size()), barriers.data());
+        barriers.clear();
+        src = dst = 0;
+    }
+};
+
+// With `batch`, the barrier is added there and nothing is recorded until its Issue().
 bool Barrier(VkCommandBuffer cmd, Image& img, VkImageLayout newLayout,
-             VkImageAspectFlags aspect)
+             VkImageAspectFlags aspect, BarrierBatch* batch = nullptr)
 {
     if (img.layout == newLayout)
         return false;
@@ -7639,7 +7657,14 @@ bool Barrier(VkCommandBuffer cmd, Image& img, VkImageLayout newLayout,
             dstStage == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT)
             ++g_barrierWide;
     }
-    vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+    if (batch)
+    {
+        batch->barriers.push_back(b);
+        batch->src |= srcStage;
+        batch->dst |= dstStage;
+    }
+    else
+        vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
     img.layout = newLayout;
     return true;
 }
@@ -10802,7 +10827,58 @@ void FlushTextureUploads()
 
     // The recording is identical on both arms — only who owns the command buffer, and
     // whether anyone waits for it, differs.
+    //
+    // ONE BARRIER FOR ALL, THEN ALL THE COPIES, THEN ONE BARRIER (from Case Zero, see
+    // docs/imported-fixes.md). MoltenVK ends its Metal copy encoder at every barrier, so a
+    // barrier pair per texture made one encoder per texture. Case Zero counted 706 of them in
+    // the frame where its world appears; that frame is not measured here. A texture that is
+    // in the batch twice starts a new group, so its copies stay in order.
+    // CW_VK_TEX_BARRIER_EACH=1 is the control arm: a pair of barriers per texture.
+    auto recordGrouped = [&](VkCommandBuffer cb) {
+        static BarrierBatch bar;
+        static std::unordered_set<VkImage> seen;
+        auto image = [](const TexUploadJob& j, VkImageLayout layout) {
+            Image t{};
+            t.image = j.image;
+            t.format = j.format;
+            t.levels = j.levels;
+            t.layers = j.layers;
+            t.layout = layout;
+            return t;
+        };
+        for (size_t at = 0; at < g_texBatch.size();)
+        {
+            seen.clear();
+            size_t end = at;
+            for (; end < g_texBatch.size() && seen.insert(g_texBatch[end].image).second; ++end)
+            {
+                Image t = image(g_texBatch[end], g_texBatch[end].oldLayout);
+                Barrier(cb, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_ASPECT_COLOR_BIT, &bar);
+            }
+            bar.Issue(cb);
+            for (size_t i = at; i < end; ++i)
+                vkCmdCopyBufferToImage(cb, R->staging.buffer, g_texBatch[i].image,
+                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                       uint32_t(g_texBatch[i].copies.size()),
+                                       g_texBatch[i].copies.data());
+            for (size_t i = at; i < end; ++i)
+            {
+                Image t = image(g_texBatch[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                Barrier(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_IMAGE_ASPECT_COLOR_BIT, &bar);
+            }
+            bar.Issue(cb);
+            at = end;
+        }
+    };
+    static const bool barrierEach = EnvOn("CW_VK_TEX_BARRIER_EACH");
     auto record = [&](VkCommandBuffer cb) {
+        if (!barrierEach)
+        {
+            recordGrouped(cb);
+            return;
+        }
         for (TexUploadJob& j : g_texBatch)
         {
             Image tmp{};
@@ -11837,6 +11913,8 @@ struct TexWorkTask
     TexUploadWork* w = nullptr;
     VkDeviceSize stagingAt = 0;
     bool copy = false;          // false = decode, true = staging memcpy
+    // Set: free these finished jobs, nothing else (FinalizePendingTextures).
+    std::vector<std::unique_ptr<TexDecodeJob>>* retire = nullptr;
 };
 struct TexDecodeState
 {
@@ -13281,16 +13359,30 @@ static void TexWork_WakeWorkers()
     }
 }
 
-bool TexDecode_WorkerDrain(unsigned)
+// The draw thread passes this when it helps out while it waits (TexWork_Wait). It leaves the
+// freeing to the workers: the flush that follows FinalizePendingTextures waits here, and
+// would otherwise take the freeing straight back.
+constexpr unsigned kTexWaiter = ~0u;
+
+bool TexDecode_WorkerDrain(unsigned who)
 {
     TexWorkTask task;
     TexDecodeState& s = TD();
     {
         std::lock_guard<std::mutex> lk(s.queueMx);
-        if (s.queue.empty())
+        auto it = s.queue.begin();
+        if (who == kTexWaiter)
+            while (it != s.queue.end() && it->retire)
+                ++it;
+        if (it == s.queue.end())
             return false;
-        task = s.queue.front();
-        s.queue.pop_front();
+        task = *it;
+        s.queue.erase(it);
+    }
+    if (task.retire)
+    {
+        delete task.retire;
+        return true;             // not counted: nobody waits for it
     }
     if (task.copy)
     {
@@ -13340,7 +13432,7 @@ static void TexWork_Wait(std::atomic<size_t>& total, std::atomic<size_t>& done)
     TexDecodeState& s = TD();
     for (;;)
     {
-        if (TexDecode_WorkerDrain(0))
+        if (TexDecode_WorkerDrain(kTexWaiter))
             continue;
         std::unique_lock<std::mutex> lk(s.doneMx);
         if (done.load(std::memory_order_acquire) >= total.load(std::memory_order_acquire))
@@ -13388,7 +13480,28 @@ void FinalizePendingTextures()
     // below must not submit a copy before its staging bytes exist. They overlap with the
     // finalize loop above, so this usually returns after the last job only.
     TexStage_WaitAll();
+    // Freeing a burst's source copies and decoded pixels here holds up the frame's submit
+    // (Case Zero measured 1.7 to 2.2 ms for some 780 textures). A worker does it instead.
+    // CW_VK_TEX_FREE_INLINE=1 is the control arm.
+    static const bool freeInline = EnvOn("CW_VK_TEX_FREE_INLINE");
+    const size_t burst = s.frameJobs.size();
+    const uint64_t freeT0 = CycNow();
+    const bool byWorker = !freeInline && g_gp;   // without the pool nobody would free them
+    if (byWorker && burst >= 16)
+    {
+        TexWorkTask task;
+        task.retire = new std::vector<std::unique_ptr<TexDecodeJob>>(std::move(s.frameJobs));
+        {
+            std::lock_guard<std::mutex> lk(s.queueMx);
+            s.queue.push_back(task);
+        }
+        TexWork_WakeWorkers();
+    }
     s.frameJobs.clear();
+    if (burst >= 100)
+        fprintf(stderr, "[texasync] %zu textures in one frame, buffers freed %s: %.2f ms\n",
+                burst, byWorker ? "by a worker" : "here",
+                double(CycNow() - freeT0) / 1e6);
     s.pendingSlots.clear();
     std::lock_guard<std::mutex> lk(s.doneMx);
     s.jobsDone.store(0);
@@ -27709,6 +27822,11 @@ bool InitCommon()
                 kTexUploadSlots, (unsigned long long)(kTexSlotBytes >> 20),
                 g_texFlushWait ? "SUBMITS AND WAITS (part 77 behaviour)"
                                : "submits and does NOT wait");
+        fprintf(stderr, "[vk] texture upload barriers: %s\n",
+                EnvOn("CW_VK_TEX_BARRIER_EACH")
+                    ? "A PAIR PER TEXTURE (CW_VK_TEX_BARRIER_EACH)"
+                    : "one before and one after the whole batch (CW_VK_TEX_BARRIER_EACH=1 is "
+                      "the control)");
     }
 
     // One present readback buffer per slot. It is deliberately NOT a region of
