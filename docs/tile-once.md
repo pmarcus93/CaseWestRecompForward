@@ -1,7 +1,8 @@
 # Drawing the tiled scene once (`CW_PM4_TILE_ONCE`)
 
 **State (2026-12-26): imported from Case Zero, OFF by default. It passes its checks at the
-crowd, the menus, Case 2-1 and the New Game intro movie.** It has no speed number yet.
+crowd, the menus, Case 2-1 and the New Game intro movie.** At the crowd it takes about 20% off the GPU
+time and 4% off the uncapped frame time on an M4 Pro.
 
 ## The idiom
 
@@ -118,11 +119,35 @@ left half. The depth buffer is identical. With poison 1 the right half is magent
 pixel differs, so the comparison can fail.
 
 **Not shown.** No tile rect appeared on any of these routes (`0 tile rects drawn at both origins`), so
-poison 2 broke nothing and that rule is still untested here. The paused view had no zombie in it.
+poison 2 broke nothing. One of the speed runs below did meet 106 of them, with 0 unexpected, but nobody
+has compared a picture that holds one. The paused view had no zombie in it.
+
+## Speed (2026-12-26, M4 Pro, MoltenVK 1.4.2, uncapped, no window, MSAA off, AC power)
+
+Three AutoChuck runs that alternate the two ways, one with 120-frame blocks and two with 56. Crowd
+views only (2500 draws or more per tile), in ms per frame:
+
+| run | switches | draws | GPU | packet walk | frame, mean | frame, 95% range of the change |
+|---|---|---|---|---|---|---|
+| 1 | 36 | 3221 -> 1847 | 3.72 -> 2.97 | 1.25 -> 0.83 | 4.50 -> 4.33 | -0.30 to -0.05 |
+| 2 | 63 | 3347 -> 1900 | 3.75 -> 3.00 | 1.25 -> 0.84 | 4.98 -> 4.72 | -0.42 to -0.12 |
+| 3 | 73 | 3332 -> 1901 | 3.72 -> 3.04 | 1.30 -> 0.85 | 4.95 -> 4.78 | -0.28 to -0.07 |
+
+The frame gains less than the GPU does, because the GPU is not what limits it here: the wait for the
+GPU is 0.0 ms at the crowd.
+
+**These are not the bench's own scores.** `crowd_bench.py` refused runs 1 and 2, and scored run 3 as GPU
+-0.57, walk -0.30, frame mean +0.01 and frame median +0.12. Two things make its method too coarse at
+this speed. At 200 to 300 fps the crowd stays in view for about as long as one block, so neighbouring
+blocks show different views. And frame times land on whole milliseconds (93% within 0.1 ms in run 1),
+so a median hides a small change. The table compares the frames just before and just after each switch
+instead (6 dropped a side, then 18 or 14 used). That method was chosen after run 1. Its control, the same
+comparison in the middle of a block where nothing switches, gives -0.07, -0.01 and -0.01 ms for the
+frame, each with a 95% range that includes 0.
 
 ## Owed
 
 30 fps cap, one run at a time. `CW_PM4_TILE_ONCE` must be off while dumping.
 
-1. **Tile rects:** a place that has them, then poison 2.
-2. **Speed:** `tools/crowd_bench.py tile-once`, uncapped, with the owner's approval.
+1. **Tile rects:** a picture that has them, then poison 2.
+2. **The bench:** score a `tile-once` run at its switches, so that a fast machine is not refused.

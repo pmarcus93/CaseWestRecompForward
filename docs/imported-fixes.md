@@ -2383,7 +2383,7 @@ before. The last size was right both times, and the game stayed at 30 fps with n
 |---|---|
 | **From** | `a4ef12a` (stream dump and replay diff), `bc9a957`, `43a46bb`, `a408dfc` (the change), `359a346` (log wording and the bench's reading of the log; not its new default) |
 | **Change** | The first of the two tile runs is drawn at full width and the second is skipped |
-| **Why** | The second run repeats the whole scene's draws. Case Zero measured 43% fewer draws at its crowd; no number exists here |
+| **Why** | The second run repeats the whole scene's draws. Case Zero measured 43% fewer draws at its crowd, and it is the same here |
 | **Files** | `runtime/gpu/pm4.cpp`, `pm4.h`, `pump_split.cpp`, `pump_split.h`, `vk_renderer.cpp`, `vk_renderer.h`, `runtime/main.cpp`, `tools/pm4_tile_replay_diff.py`, `tools/crowd_bench.py` |
 | **Control** | `CW_PM4_TILE_ONCE=1` turns it on, `0` or unset is the old way, `N` alternates. The log names the side |
 | **Record** | `docs/tile-once.md` |
@@ -2404,8 +2404,11 @@ Game intro pass `--check`. With it on, all four report 0 unexpected. On a paused
 2 of 921,600 pixels differ between the two ways, by at most 3 of 255, and poison 1 makes the right half
 magenta. `docs/tile-once.md` has the details.
 
-**Owed:** a scene with tile rects (none was met, so poison 2 broke nothing), and speed.
-The default stays 0.
+**Speed, 2026-12-26:** three uncapped crowd runs on an M4 Pro. GPU about 3.7 -> 3.0 ms, packet walk 1.3 ->
+0.8 ms, frame 0.17 to 0.26 ms shorter (about 4%). The bench refused two of the runs, so the numbers come
+from the frames around each switch. `docs/tile-once.md` says how, and where the bench disagrees.
+
+**Owed:** a picture with tile rects in it. The default stays 0.
 
 ## §38: Late frames go out at once, and small CPUs are left unpinned (Case Zero #27, #28, #18), 2026-12-26
 
