@@ -20,11 +20,11 @@
 # THREE CHANGES, each revertible on its own, so the report that comes back can name
 # which one mattered:
 #   1. cw_defaults.env says CW_LAUNCHER=0                        (CW_PKG_NO_LAUNCHER)
-#   2. settings DEFAULTS are 1280x800 fullscreen-desktop, the    (CW_DECK -> CW_DECK_DEFAULTS)
-#      Deck's native panel, instead of 1280x720 windowed. A
-#      DEFAULT ONLY: the in-game RESOLUTION row still works, so
-#      a player can pick 1920x1080 or anything else the Deck
-#      supports and it is remembered (no CW_VK_RES pin)
+#   2. settings defaults are 1280x800 fullscreen-desktop, the    (CW_DECK -> CW_DECK_DEFAULTS)
+#      Deck's native panel, instead of 1280x720 windowed — a
+#      DEFAULT for the first run; the in-game settings menu
+#      owns it from then on (the pin the first builds carried
+#      is retired below)
 #   3. libstdc++/libgcc_s are NOT bundled, so Mesa gets SteamOS's  (CW_PKG_SYSTEM_CXX)
 #      newer copy instead of our GLIBCXX_3.4.30 one shadowing it
 #
@@ -52,18 +52,16 @@ export CW_PKG_NO_LAUNCHER=1
 export CW_PKG_SYSTEM_CXX=1
 export CW_PKG_README=$ROOT/tools/release/README.steamdeck.md
 export CW_PKG_OUT=dist-steamdeck
-# THE RESOLUTION PIN (operator instruction). CW_DECK's 1280x800 is only a DEFAULT — it
-# applies on a run that finds no cw_settings.txt — which is exactly what we want here
-# (operator's call, 2026-09-13): the Deck's FIRST launch comes up at its native
-# 1280x800, and the in-game settings menu can then change it to anything the Deck
-# supports (1920x1080 and the rest), with the choice remembered in cw_settings.txt.
-#
-# NO CW_VK_RES PIN. An earlier build shipped `CW_VK_RES=1280x800` in cw_defaults.env so
-# a settings file migrated from a PC install could not bring a desktop resolution with
-# it — but env beats the settings file everywhere, so that line ALSO made the in-game
-# RESOLUTION row do nothing, and a Deck owner could not raise or lower it without
-# editing a file. The default alone gives the same good first launch and keeps the row
-# working, so the pin is gone.
+# THE RESOLUTION IS A DEFAULT, NOT A PIN (operator instruction, v1.1.0: "launch the
+# first time in 1280x800 but the player can then change resolution in game — a user is
+# asking for 1080p"). The v1.0.2 Deck build and the first v1.1.0 Deck build appended
+# CW_VK_RES=1280x800 to cw_defaults.env, which wins over the settings file and so made
+# the in-game RESOLUTION row do nothing; a docked Deck could never pick its 1080p
+# screen. CW_DECK's compiled defaults (1280x800 borderless, when there is no settings
+# file yet) give the first run its native panel, and after that the settings file is the
+# player's. The one case the pin covered — a settings file carried over from a PC
+# install — is now one trip to the settings menu, and the README says so.
+# (CW_PKG_EXTRA_DEFAULTS is still honoured for anyone who wants the pin back.)
 # The SDL2/ffmpeg/XenonUtils prefixes under thirdparty/oldbase are the desktop build's
 # and are variant-independent — rebuilding them would cost 20 minutes and change nothing.
 export CW_OLDBASE_SKIP_DEPS=${CW_OLDBASE_SKIP_DEPS:-1}

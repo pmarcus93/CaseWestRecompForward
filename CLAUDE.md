@@ -1,4 +1,12 @@
-# Dead Rising 2: Case West Xenon Recomp — project guide
+# Case West Recomp Forward — project guide
+
+**Case West Recomp Forward** continues wivi514's port of *Dead Rising 2: Case West*, which ended at
+v1.1.2. On GitHub it is `pmarcus93/CaseWestRecompForward`; `Dead_Rising_2_Case_West_Xenon_Recomp` is
+the original project's repository, and was this one's name too until 2026-12-27. Its releases start
+at v1.5.0-alpha.1. `CHANGELOG.md` is what each one brings, and `docs/imported-fixes.md` §17 onwards
+is the record. Below, "the operator" and the status sections are the original project's history.
+
+`gh` run inside a fork picks the original repository: always pass `-R pmarcus93/CaseWestRecompForward`.
 
 Static recompilation of the Xbox 360 XBLA title **Dead Rising 2: Case West**
 (Capcom / Blue Castle Games, 2010) using **XenonRecomp** + **XenosRecomp** (hedge-dev's
@@ -671,8 +679,11 @@ Full detail and evidence in `docs/bootstrap-2026-08-15.md` §6.
 
 - No copyright/license headers in new files (user's own repo — ask before adding any).
 - **Commit proactively** — whenever a change is useful on its own or important
-  information was learned. End commit messages with:
-  `Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>`
+  information was learned.
+- **Commits follow [Conventional Commits](https://www.conventionalcommits.org/)**:
+  `type(scope): summary`, for example `fix(gpu): ...`, `perf(pump): ...`, `docs: ...`.
+- **Commits and pull requests carry no AI attribution** (no assistant `Co-Authored-By`
+  trailer, no "Generated with" line).
 - **Use plain `git commit`. Never pass `-c user.email` / `-c user.name`.** The repo's git
   config already holds the right identity (`wivi514 <wivi514@hotmail.com>`, the address
   the GitHub account uses); overriding it can only make it wrong. Doing so once cost a

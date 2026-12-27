@@ -16,6 +16,9 @@
 #if !defined(_WIN32)
 #include <pthread.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 #else
 #include <windows.h>
 #endif
@@ -38,6 +41,7 @@ static int HostTid()
 #endif
 }
 #include "thread_budget.h"
+#include "thread_counters.h"
 
 constexpr size_t kPcrSize = 0xAB0;
 constexpr size_t kTlsSize = 0x100; // 64 slots x 4 bytes — matches the XEX header
@@ -260,7 +264,10 @@ static void WaitCallerRecord(GuestThread::WaitKind kind, uint64_t ns)
     }
 }
 
-GuestThread::WaitScope::WaitScope(WaitKind k) : kind(k), t0(MonoNs()) {}
+GuestThread::WaitScope::WaitScope(WaitKind k) : kind(k), t0(MonoNs())
+{
+    ThreadCounters::Tick();
+}
 GuestThread::WaitScope::~WaitScope()
 {
     const uint64_t ns = MonoNs() - t0;
@@ -268,6 +275,20 @@ GuestThread::WaitScope::~WaitScope()
     t_waitStats.calls[kind].fetch_add(1, std::memory_order_relaxed);
     if (WaitCallersOn())
         WaitCallerRecord(kind, ns);
+}
+
+std::string GuestThread::NameOfThisThread()
+{
+    const uint32_t tid = GetCurrentThreadId();
+    {
+        std::lock_guard lk(g_hostThreadMutex);
+        for (const auto& [name, id] : g_tidByName)
+            if (id == tid)
+                return name;
+    }
+    char hex[16];
+    snprintf(hex, sizeof hex, "%08X", tid);
+    return hex;
 }
 
 void GuestThread::PinHostByName(const char* name)
@@ -280,12 +301,13 @@ void GuestThread::PinHostByName(const char* name)
             return;
         h = it->second;
     }
+    ThreadBudget_DescribeThread(h, name);
     ThreadBudget_PinNamedThread(name, h);
 }
 
 double GuestThread::CpuSecondsOf(const char* name)
 {
-#if defined(__linux__) || defined(_WIN32)
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
     std::thread::native_handle_type h;
     {
         std::lock_guard lk(g_hostThreadMutex);
@@ -312,6 +334,18 @@ double GuestThread::CpuSecondsOf(const char* name)
     if (clock_gettime(cid, &ts) != 0)
         return -1.0;
     return double(ts.tv_sec) + 1e-9 * double(ts.tv_nsec);
+#elif defined(__APPLE__)
+    // macOS has no pthread_getcpuclockid; the Mach thread's basic info carries its
+    // user and system time (microsecond resolution, ample over a 5 s [fps] window).
+    // Without this the guest main/draw columns read -1 on a Mac, which is the column
+    // a guest-side change (the recompiler's register locals) is measured by.
+    const mach_port_t mt = pthread_mach_thread_np(h);
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(mt, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS)
+        return -1.0;
+    return double(info.user_time.seconds + info.system_time.seconds)
+         + 1e-6 * double(info.user_time.microseconds + info.system_time.microseconds);
 #else
     (void)name;
     return -1.0;

@@ -11,6 +11,7 @@
 #include "vd.h"
 
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -20,7 +21,9 @@
 
 #include <xbox.h>
 
+#include "../cpu/ab_arm.h"
 #include "../cpu/chain_stats.h"
+#include "../cpu/refresh_rate_sync.h"
 #include "../cpu/guest_thread.h"
 #include "../cpu/thread_budget.h"
 #include "../kernel/guestcall.h"
@@ -33,6 +36,7 @@
 #include "pump_stats.h"
 #include "vk_renderer.h"
 #include "../host/settings.h"
+#include "../host/refresh_caps.h"
 
 // kernel/imports.cpp — the clock sources the timestamp bundle is refreshed from.
 uint64_t KernelSystemTime();
@@ -47,6 +51,41 @@ std::atomic<uint32_t> g_ringBufferSize{ 0 };
 std::atomic<uint32_t> g_rptrWriteback{ 0 };
 std::atomic<uint32_t> g_gpuIdentifier{ 0 };
 std::atomic<bool> g_pumpRunning{ false };
+
+// The write pointer the pump walks to. (CW_RING_TRACE below also prints the mirror.)
+//
+// The kick site in `sub_825B6418` stores the MIRROR (0x825B6608), then `sync`, then
+// CP_RB_WPTR (0x825B6614, the only store to it in this image). vd.h calls the choice
+// between the two free. That holds only on x86: TSO keeps every store the guest made
+// before the mirror visible before the mirror. ARM64 does not. The mirror can be seen by
+// the pump's core ahead of the packets it covers, and the walk then reads ring/IB memory
+// the guest has not finished writing: Case Zero's first macOS runs printed `indirect
+// buffer TRUNCATED` over a record list and then faulted or froze. The register is stored
+// AFTER the guest's barrier (a real `dmb ish` on arm64, XenonRecomp patch 0014), which
+// is the word real hardware reads; the acquire fence then keeps our own later loads of
+// ring memory from being satisfied before this one. x86 keeps the mirror, unchanged.
+// CW_RING_WPTR_MIRROR=1 is the control arm on arm64. It keeps the acquire fence, which
+// v1.1.2 did not have, so it undoes only the choice of word.
+uint32_t LoadKickedWptr(uint8_t* base, uint32_t userData)
+{
+#if defined(__aarch64__) || defined(_M_ARM64)
+    static const bool mirror = [] {
+        const bool m = getenv("CW_RING_WPTR_MIRROR") != nullptr;
+        KLOG("ring write pointer: %s\n",
+             m ? "the device MIRROR (CW_RING_WPTR_MIRROR — the x86 choice, unordered on "
+                 "arm64)"
+               : "CP_RB_WPTR + acquire (arm64 default; CW_RING_WPTR_MIRROR=1 is the "
+                 "control)");
+        return m;
+    }();
+    const uint32_t w = mirror ? PPC_LOAD_U32(userData + kDeviceKickedWptr)
+                              : PPC_LOAD_U32(kCpRbWptrAddress);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return w;
+#else
+    return PPC_LOAD_U32(userData + kDeviceKickedWptr);
+#endif
+}
 
 // Physical addresses reach us through MmGetPhysicalAddress, which answers with
 // `address & 0x1FFFFFFF`. Our physical arena is the cached view at 0xA0000000
@@ -183,13 +222,55 @@ int g_fpsCapValue = -1;
 //
 // THE ONE COST OF A LIVE CHANGE, stated rather than buried: the guest caches the
 // refresh rate we report (Vd_FillVideoMode -> dev+21764) at display bring-up and
-// never re-reads it. A menu change therefore leaves that cached Hz stale until the
-// next launch; the stale direction that matters (told a LOW rate, given a HIGH one)
-// can make the title's swap scheduler add a spurious due-tick occasionally (see the
-// RefreshRate note in Vd_FillVideoMode). A boot-time file value has no such skew —
+// never re-reads it. Left stale, the direction that matters (told a LOW rate, given a
+// HIGH one) makes the title's swap scheduler add a spurious due-tick occasionally (see
+// the RefreshRate note in Vd_FillVideoMode); measured 2026-12-18, a 30 -> 60 change on
+// a 120 Hz screen took frames held for exactly 2 refreshes from 97-99% to 67-76%. So
+// Vd_SetFpsCapLive now rewrites the cached value (cpu/refresh_rate_sync.cpp;
+// CW_NO_REFRESH_SYNC=1 is the control). A boot-time file value never had the skew —
 // the filler reads the live period.
 std::atomic<int> g_vblankPeriodUs{ 0 };   // 0 = not yet initialized
 bool g_vblankPeriodLocked = false;        // an env var chose it; the menu is refused
+
+// REFRESH-AWARE CAPS (2026-12-21, host/refresh_caps.h). A cap from the settings file or
+// the menu is snapped to the screen's nearest refresh/n, so every frame is held exactly n
+// refreshes (present pacing then reports WHOLE). The saved fps is kept as the player
+// chose it and re-snapped whenever the screen's exact refresh changes
+// (Vd_DisplayRefreshChanged, from the window thread). Until the refresh is known the
+// old arithmetic applies (500000/fps). CW_FPS_CAP / CW_VBLANK_MS are untouched: their
+// whole-millisecond period stays the measurement arm.
+std::atomic<uint64_t> g_capRefreshNs{ 0 };
+std::atomic<int> g_capSavedFps{ 0 };
+
+int SettingsCapUs(int fps, uint64_t refreshNs)
+{
+    if (fps <= 0)
+        return 1000;   // OFF: the part-53 500-ceiling that never binds
+    if (!refreshNs)
+        return std::max(1000, 500000 / fps);
+    const int n = RefreshCaps::Snap(fps, refreshNs);
+    if (!n)
+        return std::max(1000, 500000 / fps);
+    const double cap = RefreshCaps::CapFps(refreshNs, n);
+    const int us = std::max(1000, RefreshCaps::VblankUs(refreshNs, n));
+    // Logged once per (fps, refresh) pair: the window thread re-publishes on changes only,
+    // but the start-up read and the menu can ask for the same pair twice.
+    static int lastFps = -1;
+    static uint64_t lastNs = 0;
+    if (fps != lastFps || refreshNs != lastNs)
+    {
+        lastFps = fps;
+        lastNs = refreshNs;
+        if (std::fabs(cap - fps) > 0.005 * fps)
+            fprintf(stderr, "[vd] frame cap %d fps does not divide %.3f Hz: SNAPPED to %s "
+                            "fps (refresh/%d) for this screen; the saved value stays %d\n",
+                    fps, 1e9 / double(refreshNs), RefreshCaps::Label(cap).c_str(), n, fps);
+        else
+            fprintf(stderr, "[vd] frame cap %s fps = refresh/%d on %.3f Hz\n",
+                    RefreshCaps::Label(cap).c_str(), n, 1e9 / double(refreshNs));
+    }
+    return us;
+}
 
 int VblankPeriodUs()
 {
@@ -214,13 +295,50 @@ int VblankPeriodUs()
         // The panel's persisted cap. Microsecond arithmetic: the cap is two vblanks
         // (the title's own interval), so the period that caps at `fps` is 500000/fps
         // us — 90 -> 5555, 240 -> 2083, 480 -> 1041, each within 0.1% of exact where
-        // the millisecond ladder missed 90 by 11%.
-        us = std::max(1000, 500000 / fps);
+        // the millisecond ladder missed 90 by 11%. Snapped to the screen's nearest
+        // refresh/n once its exact refresh is known (SettingsCapUs).
+        g_capSavedFps.store(fps, std::memory_order_relaxed);
+        us = SettingsCapUs(fps, g_capRefreshNs.load(std::memory_order_relaxed));
     }
     else
         us = 1000;   // OFF: the part-53 500-ceiling that never binds
     g_vblankPeriodUs.store(us, std::memory_order_relaxed);
     return us;
+}
+
+// A LATE FRAME UNDER A CAP GETS ITS VBLANK EARLY (2026-12-22). The cap is two vblanks, and
+// the title can only release a frame ON one, so the cap is also a ladder: at 75 fps a frame
+// that needs 14 ms is held to 20 (three 6.67 ms steps). Shortening the period instead (what
+// a cap of OFF does, 1 ms) removes the ladder and the cap's even spacing with it: under
+// vsync light scenes then run in bursts, three frames 10 ms apart and one at 30.
+//
+// The title says itself when a frame is late. Its scheduler (sub_825BE690) wants a frame at
+// `last due + 2`; when that tick has already passed it queues the frame for the very next
+// one. So: a queued frame that waits for ONE more tick, a whole cap period or more after the
+// last release, has that tick brought forward. A frame that is on time still waits for its
+// second tick, at its usual time, and nothing is ever released sooner than the cap allows.
+//
+// CW_CAP_LATE=0 is the control; =N (N >= 16) alternates N frames on, N off in one run.
+// On by default on Windows, where Case Zero measured it; elsewhere =1 turns it on. Not
+// measured on Case West. How it meets present pacing: docs/imported-fixes.md section 38.
+int CapLateArm()
+{
+    static const int arm = [] {
+        const char* e = getenv("CW_CAP_LATE");
+#if defined(_WIN32)
+        constexpr int kDefault = 1;
+#else
+        constexpr int kDefault = 0;
+#endif
+        const int v = e && *e ? atoi(e) : kDefault;
+        if (v >= 16)
+            fprintf(stderr, "[vd] CW_CAP_LATE=%d — ALTERNATING: %d frames on, %d off\n", v, v, v);
+        else
+            fprintf(stderr, "[vd] CW_CAP_LATE=%d — a frame late for the cap %s\n", v,
+                    v ? "is released at once" : "waits for the next whole vblank");
+        return v;
+    }();
+    return arm < 16 ? arm : (Pm4_FrameCount() / uint64_t(arm)) & 1 ? 0 : 1;
 }
 
 int VblankPeriodMs() { return std::max(1, VblankPeriodUs() / 1000); }
@@ -509,6 +627,10 @@ void GraphicsInterruptPump()
     uint64_t ticks = 0;   // VBLANKS delivered — every `ticks %` below means vblanks
     int sinceVblankUs = 0; // us of ring ticks accumulated toward the next vblank
     auto nextVblankAt = std::chrono::steady_clock::now(); // ...or the deadline, below
+    auto releasedAt = nextVblankAt;   // when the title last released a frame (CapLateArm)
+    uint32_t releasesSeen = 0;        // its own count of them, as last read
+    uint64_t lateTicks = 0;           // vblanks brought forward, for the log line below
+    CapLateArm();                     // say which side this run is, whether or not it acts
 
     // THE EAGER TICK. Part 51 measured the unconditional sleep as ~0.47 ms/frame of
     // ring-progress latency at the HUD scene (an upper bound, pump_stats.h says how),
@@ -555,7 +677,9 @@ void GraphicsInterruptPump()
                 g_pumpHeldFastTicks.fetch_add(1, std::memory_order_relaxed);
                 napBackoffUs = napBackoffUs * 2 > tickUs ? tickUs : napBackoffUs * 2;
             }
-            split::Nap(napUs);   // a plain sleep unless CW_PUMP_SPLIT=1 (pump_split.h)
+            // A plain sleep unless CW_PUMP_SPLIT=1 (pump_split.h).
+            split::Nap(napUs, std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                  nextVblankAt - std::chrono::steady_clock::now()).count());
         }
         skipSleep = false;
         const uint64_t sleptNs = NowNs() - tSleep;
@@ -612,7 +736,8 @@ void GraphicsInterruptPump()
         // The command processor.
         //
         // Take the write pointer from the driver's own mirror at
-        // [device + kDeviceKickedWptr], then publish where we actually got to. Note
+        // [device + kDeviceKickedWptr], or on arm64 from CP_RB_WPTR (LoadKickedWptr),
+        // then publish where we actually got to. Note
         // this title's mirror already carries a ring-RELATIVE index (the kick site
         // masks it with the ring size before storing), which Pm4_Execute's `% ring`
         // handles either way.
@@ -642,8 +767,9 @@ void GraphicsInterruptPump()
                 return off;
             }();
             Pm4_SetRptrPublishSlot(noMidwalk ? 0 : g_rptrWriteback.load());
-            const uint32_t kickedWptr = PPC_LOAD_U32(userData + kDeviceKickedWptr);
+            const uint32_t kickedWptr = LoadKickedWptr(base, userData);
             const uint64_t tWalk = NowNs();
+            split::ClearHeld();   // what the walk is held at is what THIS walk finds
             g_pumpWalkStartNs.store(tWalk, std::memory_order_relaxed);
             const uint32_t cursor = Pm4_Execute(base, kickedWptr);
             g_pumpWalkStartNs.store(0, std::memory_order_relaxed);
@@ -734,6 +860,30 @@ void GraphicsInterruptPump()
         if (wallClockVblank)
         {
             const auto now = std::chrono::steady_clock::now();
+            if (userData && periodUs > 1000)
+            {
+                // Every release, in the walker or in the scheduler, runs on this thread and
+                // bumps this count, so once per tick is often enough to time it.
+                const uint32_t done = PPC_LOAD_U32(userData + kDeviceFlipsDone);
+                if (done != releasesSeen)
+                {
+                    releasesSeen = done;
+                    releasedAt = now;
+                }
+                const uint32_t head = PPC_LOAD_U32(userData + kDeviceSwapHead);
+                if (head != PPC_LOAD_U32(userData + kDeviceSwapTail) && CapLateArm())
+                {
+                    const uint32_t due =
+                        PPC_LOAD_U32(userData + kDeviceSwapQueue + (head & 15) * 8 + 4);
+                    const auto allowed = releasedAt + std::chrono::microseconds(periodUs * 2);
+                    if (due - PPC_LOAD_U32(userData + kDeviceVblankTick) == 1 &&
+                        allowed < nextVblankAt)
+                    {
+                        nextVblankAt = std::max(allowed, now);
+                        ++lateTicks;
+                    }
+                }
+            }
             if (now < nextVblankAt)
                 continue;
             // Advance by exactly one period so a walk that overran delivers the
@@ -758,8 +908,8 @@ void GraphicsInterruptPump()
         }
 
         // CW_RING_TRACE=1: the words the command processor runs on, sampled once a
-        // second from the driver's own device struct — including the MMIO dword we
-        // deliberately do NOT use, so "the mirror and the register agree" stays a
+        // second from the driver's own device struct — including the MMIO dword, which the
+        // walk uses only on arm64 (LoadKickedWptr), so "the mirror and the register agree" stays a
         // measurement rather than an inherited assumption (see vd.h).
         if (getenv("CW_RING_TRACE") && userData && (ticks % (1000 / vblankMs)) == 0)
         {
@@ -981,6 +1131,20 @@ void GraphicsInterruptPump()
         func(threadContext.ppcContext, base);
         g_pumpIsrNs.fetch_add(NowNs() - tIsr, std::memory_order_relaxed);
 
+        // CW_VBLANK_REWALK (on; =0 is the control) — walk again at once after a vblank. This ISR is what releases
+        // the WAIT_REG_MEM a finished frame is held at, but the walk above ran BEFORE it: the
+        // loop went back to sleep still held, and with the wait marked "released by the
+        // vblank" it slept for the NEXT one, a whole period late, once a frame.
+        static const ab::Arm rewalk("CW_VBLANK_REWALK", 1);
+        if (rewalk.Get())
+            skipSleep = true;
+
+        // The proof that CW_CAP_LATE acts, and how often: rare in a scene that makes the cap.
+        if (lateTicks && ticks % 4096 == 0)
+            fprintf(stderr, "[vd] cap-late: %llu of %llu vblanks brought forward, frame %llu\n",
+                    (unsigned long long)lateTicks, (unsigned long long)ticks,
+                    (unsigned long long)Pm4_FrameCount());
+
         if (++ticks == 1 || (ticks % (1000 / vblankMs)) == 0)
             KLOG("vblank #%llu delivered to %08X(0, %08X)\n", (unsigned long long)ticks,
                  callback, userData);
@@ -1080,6 +1244,11 @@ void VdSetSystemCommandBufferGpuIdentifierAddress_x(uint32_t address)
 
 } // namespace
 
+int Vd_VblankPeriodUs()
+{
+    return VblankPeriodUs();
+}
+
 // The Frame Cap row's applier (part 60 night item 5). Called from the settings
 // panel's input handler when the row changes; the pump re-reads the period every
 // iteration, so this takes effect within one tick. The env vars PIN the period —
@@ -1094,16 +1263,45 @@ void Vd_SetFpsCapLive(int fps)
                         "pins the period for this run\n");
         return;
     }
-    const int us = fps > 0 ? std::max(1000, 500000 / fps) : 1000;
+    g_capSavedFps.store(fps, std::memory_order_relaxed);
+    const int us = SettingsCapUs(fps, g_capRefreshNs.load(std::memory_order_relaxed));
     g_vblankPeriodUs.store(us, std::memory_order_relaxed);
-    char capName[16];
+    char capName[24];
     if (fps > 0)
-        snprintf(capName, sizeof capName, "%d fps", fps);
+        snprintf(capName, sizeof capName, "%s fps",
+                 RefreshCaps::Label(500000.0 / us).c_str());
     else
         snprintf(capName, sizeof capName, "OFF");
-    fprintf(stderr, "[vd] frame cap now %s — vblank period %d us (cap %d us; the "
-                    "guest's cached refresh rate updates at the next launch)\n",
+    fprintf(stderr, "[vd] frame cap now %s — vblank period %d us (cap %d us)\n",
             capName, us, 2 * us);
+    RefreshRate_SyncGuest(1000000.0f / float(us));
+}
+
+void Vd_DisplayRefreshChanged(uint64_t refreshNs)
+{
+    g_capRefreshNs.store(refreshNs, std::memory_order_relaxed);
+    if (!g_vblankPeriodUs.load(std::memory_order_relaxed))
+        return;   // not resolved yet: VblankPeriodUs will snap with this refresh
+    if (g_vblankPeriodLocked)
+        return;   // CW_FPS_CAP / CW_VBLANK_MS: a measurement arm never moves
+    const int fps = g_capSavedFps.load(std::memory_order_relaxed);
+    if (fps <= 0)
+        return;
+    const int us = SettingsCapUs(fps, refreshNs);
+    if (us == g_vblankPeriodUs.load(std::memory_order_relaxed))
+        return;
+    g_vblankPeriodUs.store(us, std::memory_order_relaxed);
+    fprintf(stderr, "[vd] frame cap re-snapped for the new refresh — vblank period %d us "
+                    "(cap %d us)\n", us, 2 * us);
+    RefreshRate_SyncGuest(1000000.0f / float(us));
+}
+
+double Vd_EffectiveCapFps()
+{
+    VblankPeriodUs();
+    if (g_vblankPeriodLocked || g_capSavedFps.load(std::memory_order_relaxed) <= 0)
+        return 0.0;
+    return 500000.0 / double(g_vblankPeriodUs.load(std::memory_order_relaxed));
 }
 
 PumpStats PumpStats_Read()

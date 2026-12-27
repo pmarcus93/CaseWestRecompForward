@@ -47,6 +47,7 @@ assets/game_kbm/
 /dist-steamdeck/
 /thirdparty/sdl2/
 /thirdparty/ffmpeg-lgpl/
+/thirdparty/macos/
 build-release/
 build-relid/
 # ...and any CW_BUILD_TAG variant of the old-base trees (the Steam Deck build sets

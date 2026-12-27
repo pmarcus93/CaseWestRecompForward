@@ -263,8 +263,12 @@ constexpr uint32_t kVtSlots[3][kVtSlotCount] = {
       0x8280DE00, 0x82816AA8, 0x82804DB0, 0x8280BA10 },
 };
 
+// The report reads objects the title may have freed, so a "pointer" can be anything. Nothing
+// is mapped at the bottom, and an offset added near the top wraps around to it.
 inline uint32_t GuestU32(uint8_t* b, uint32_t va)
 {
+    if (va < 0x10000u || va > 0xFFFFFFFCu)
+        return 0;
     const uint8_t* p = b + va;
     return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
 }
@@ -1768,10 +1772,7 @@ void FeProbe_Report()
     // executable lists key on.
     if (uint8_t* b2 = g_base.load(std::memory_order_relaxed))
     {
-        auto rd2 = [&](uint32_t va) {
-            const uint8_t* p = b2 + va;
-            return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
-        };
+        auto rd2 = [&](uint32_t va) { return GuestU32(b2, va); };
         const uint32_t obj = rd2(0x82A7B568);
         const uint32_t mgr = obj >= 0x1000 ? rd2(obj + 0x1498) : 0;
         if (mgr >= 0x1000)
@@ -1934,10 +1935,7 @@ void FeProbe_Report()
     // The factory table, read out of guest memory rather than inferred from the code.
     if (uint8_t* b = g_base.load(std::memory_order_relaxed))
     {
-        auto rd = [&](uint32_t va) {
-            const uint8_t* p = b + va;
-            return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
-        };
+        auto rd = [&](uint32_t va) { return GuestU32(b, va); };
         std::fprintf(stderr, "[fe]   FACTORY TABLE at 0x%08X, read from guest memory:\n",
                      kFactoryTable);
         for (uint32_t i = 0; i < kFactoryCount; i++)

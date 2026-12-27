@@ -21,16 +21,23 @@
 # that pair. The compiler change itself is a real code-generation change, stated as such in
 # the release record; it is the same class of change the Windows leg has always carried.
 #
+# WHAT ccache DOES TO THAT GATE. The image compiles through ccache, so the matched build
+# mostly links objects the release build made. A hit needs the same compiler, flags and
+# source, so a flag that drifts between the two still misses, compiles and fails the gate.
+# What it no longer shows is that compiling twice gives the same bytes. CCACHE_DISABLE=1
+# in front of the command compiles everything again.
+#
 # Usage:  tools/release_build_oldbase.sh              build image if needed, build, package
 #         tools/release_build_oldbase.sh --shell      an interactive shell in the image
 #         CW_OLDBASE_SKIP_DEPS=1 ...                  reuse thirdparty/oldbase/{sdl2,ffmpeg-lgpl}
 set -euo pipefail
 
+fail() { echo "FAIL: $*" >&2; exit 1; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-# The image is the sibling port's (Case Zero's tools/release/oldbase/Containerfile is
-# byte-identical to ours after the rename): on a box that built cz-oldbase:jammy already,
-# `podman tag cz-oldbase:jammy cw-oldbase:jammy` saves the 1 GB rebuild.
-IMAGE=${CW_OLDBASE_IMAGE:-cw-oldbase:jammy}
+# podman, or Docker where that is what the machine has (a Mac).
+# shellcheck source=tools/release/container.sh
+. "$ROOT/tools/release/container.sh"
+IMAGE=${CW_OLDBASE_IMAGE:-cw-oldbase:jammy-2}
 OB=$ROOT/thirdparty/oldbase
 DXC_SRC=${CW_DXC_LIB:-$HOME/GithubRepo/XenosRecomp/thirdparty/dxc-bin/lib/x64/libdxcompiler.so}
 # XenosRecomp's translator is compiled INTO the runtime (release D.2), so the checkout is
@@ -61,31 +68,24 @@ CURL_SHA256=f4619a1e2474c4bbfedc88a7c2191209c8334b48fa1f4e53fd584cc12e9120dd
 XLIVE_LAUNCHER_ROOT=${XLIVE_LAUNCHER_ROOT:-$HOME/GithubRepo/XenonLive_Launcher}
 [ -f "$XLIVE_LAUNCHER_ROOT/overlay/CMakeLists.txt" ] || fail "no XenonLive_Launcher checkout at $XLIVE_LAUNCHER_ROOT (set XLIVE_LAUNCHER_ROOT) — the overlay comes from it"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-command -v podman >/dev/null || fail "podman not installed"
 [ -f "$DXC_SRC" ] || fail "no libdxcompiler.so at $DXC_SRC (set CW_DXC_LIB)"
 [ -d "$ROOT/ppc" ] || fail "no ppc/ — regenerate the recompiled tree first (CLAUDE.md, Commands)"
 
-if ! podman image exists "$IMAGE"; then
-    echo "==> building the image $IMAGE (tools/release/oldbase/Containerfile)"
-    podman build -t "$IMAGE" -f "$ROOT/tools/release/oldbase/Containerfile" "$ROOT/tools/release/oldbase"
-fi
+cw_container_init
+cw_oldbase_image "$IMAGE" "$ROOT"
 mkdir -p "$OB/work"
 if [ ! -f "$OB/curl/lib/libcurl.a" ]; then
     if [ ! -f "$OB/work/curl-$CURL_VERSION.tar.xz" ]; then
         curl -fsSL -o "$OB/work/curl-$CURL_VERSION.tar.xz" "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
     fi
-    echo "$CURL_SHA256  $OB/work/curl-$CURL_VERSION.tar.xz" | sha256sum -c - >/dev/null || fail "curl tarball checksum"
+    [ "$(cw_sha256 "$OB/work/curl-$CURL_VERSION.tar.xz")" = "$CURL_SHA256" ] || fail "curl tarball checksum"
 fi
 
 mkdir -p "$OB/work/sdl2" "$OB/work/ffmpeg"
 # The source tarballs the host scripts already fetched, so the container needs no network
 # for them (it still has network; this is so a rebuild is byte-for-byte the same source).
-# Source tarballs seeded from either port's host build cache, when present.
-for d in cw cz; do
-[ -f /var/tmp/$d-sdl2-build/SDL2-2.32.10.tar.gz ] && cp -n /var/tmp/$d-sdl2-build/SDL2-2.32.10.tar.gz "$OB/work/sdl2/" || true
-[ -f /var/tmp/$d-ffmpeg-build/ffmpeg-8.1.2.tar.xz ] && cp -n /var/tmp/$d-ffmpeg-build/ffmpeg-8.1.2.tar.xz "$OB/work/ffmpeg/" || true
-done
+[ -f /var/tmp/cw-sdl2-build/SDL2-2.32.10.tar.gz ] && cp -n /var/tmp/cw-sdl2-build/SDL2-2.32.10.tar.gz "$OB/work/sdl2/" || true
+[ -f /var/tmp/cw-ffmpeg-build/ffmpeg-8.1.2.tar.xz ] && cp -n /var/tmp/cw-ffmpeg-build/ffmpeg-8.1.2.tar.xz "$OB/work/ffmpeg/" || true
 
 # A throwaway HOME: the runtime's caches and the packaging script's $HOME-relative
 # defaults must not touch the real one from inside the container. TAR_OPTIONS: the
@@ -97,15 +97,14 @@ mkdir -p "$HOMEDIR"
 
 # ONE version string for BOTH configures (runtime/CMakeLists.txt explains why): computed
 # on the host, before the container starts, so a tree that changes mid-build cannot make
-# the release and matched configures bake different strings — the only .text difference
-# that would be, and it fails the identity gate for a reason that is not code generation.
-# Computed here rather than in the container because git refuses a repo it sees as
-# owned by another user ("dubious ownership") and would quietly fall back to "dev".
+# the release and matched configures bake different strings, which would fail the identity
+# gate for a reason that is not code generation.
 CW_GAME_VERSION=$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)
 export CW_GAME_VERSION
 echo "==> game version for bug reports: $CW_GAME_VERSION"
 
-RUN=(podman run --rm -i
+RUN=("${CW_RUN[@]}" --rm -i
+     -e CW_GAME_VERSION="$CW_GAME_VERSION" -e CW_BUILDER_HOME="$HOME"
      -v "$ROOT:$ROOT:Z"
      -v "$DXC_SRC:/opt/dxc/libdxcompiler.so:ro,Z"
      -v "$XENOS_ROOT:$XENOS_ROOT:ro,Z"
@@ -119,15 +118,14 @@ RUN=(podman run --rm -i
      -e CW_SDL2_WORK="$OB/work/sdl2" -e CW_FFMPEG_WORK="$OB/work/ffmpeg"
      -e CW_SDL2_PREFIX="$OB/sdl2" -e CW_FFMPEG_PREFIX="$OB/ffmpeg-lgpl"
      -e CW_OLDBASE_SKIP_DEPS="${CW_OLDBASE_SKIP_DEPS:-}"
+     ${CCACHE_DISABLE:+-e CCACHE_DISABLE="$CCACHE_DISABLE"}
      -e TAR_OPTIONS=--no-same-owner
-     -e CW_OLDBASE_INSIDE=1
-     # THE VARIANT SWITCHES (v1.0.2-steamdeck). Every one is empty on a normal release
-     # build, and an empty value reproduces the desktop artifact exactly — the variant
-     # adds a path, it does not change this one. CW_BUILD_TAG keeps the two variants'
-     # build trees apart so a Deck build cannot clobber the desktop one's .text and
-     # quietly invalidate its identity gate.
+     # THE VARIANT SWITCHES (the Steam Deck artifact). Every one is empty on a normal
+     # release build, and an empty value reproduces the desktop artifact exactly — the
+     # variant adds a path, it does not change this one. CW_BUILD_TAG keeps the two
+     # variants' build trees apart so a Deck build cannot clobber the desktop one's
+     # .text and quietly invalidate its identity gate.
      -e CW_DECK="${CW_DECK:-}"
-     -e CW_GAME_VERSION="${CW_GAME_VERSION:-}"
      -e CW_BUILD_TAG="${CW_BUILD_TAG:-}"
      -e CW_PKG_SUFFIX="${CW_PKG_SUFFIX:-}"
      -e CW_PKG_TARGZ="${CW_PKG_TARGZ:-}"
@@ -136,7 +134,12 @@ RUN=(podman run --rm -i
      -e CW_PKG_README="${CW_PKG_README:-}"
      -e CW_PKG_OUT="${CW_PKG_OUT:-}"
      -e CW_PKG_EXTRA_DEFAULTS="${CW_PKG_EXTRA_DEFAULTS:-}"
-     -w "$ROOT" "$IMAGE")
+     -e CW_OLDBASE_INSIDE=1)
+# In a git worktree the history is outside $ROOT, and without it `git describe` fails in
+# the container and the game's log names no commit. Read-only; a normal checkout adds nothing.
+GITDIR=$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" && pwd)
+case $GITDIR/ in "$ROOT"/*) ;; *) RUN+=(-v "$GITDIR:$GITDIR:ro,z") ;; esac
+RUN+=(-w "$ROOT" "$IMAGE")
 
 if [ "${1:-}" = "--shell" ]; then
     exec "${RUN[@]/-i/-it}" bash
@@ -146,6 +149,11 @@ fi
 set -euo pipefail
 echo "==> inside $(. /etc/os-release; echo "$PRETTY_NAME"), $(ldd --version | head -1), $(clang++ --version | head -1)"
 OB=$PWD/thirdparty/oldbase
+
+# The builder's folders and account name must not be in what players download. The compiler
+# writes them wherever code uses __FILE__. The packager checks the result.
+MAP="-ffile-prefix-map=$PWD/= -ffile-prefix-map=$CW_BUILDER_HOME/="
+export CFLAGS="$MAP" CXXFLAGS="$MAP"
 
 if [ -z "${CW_OLDBASE_SKIP_DEPS:-}" ] || [ ! -f "$OB/sdl2/lib/libSDL2-2.0.so.0" ] || [ ! -f "$OB/ffmpeg-lgpl/lib/libavcodec.so" ]; then
     echo "==> SDL2 (real SDL2, X11 + Wayland dlopened) on the old base"
@@ -185,7 +193,9 @@ if [ ! -f "$OB/curl/lib/libcurl.a" ]; then
 fi
 
 cfg() {
+    # Spelled out as well: CMake reads CFLAGS only in a build folder that is new.
     cmake -S runtime -B "$1" -G Ninja -DCMAKE_BUILD_TYPE="$2" \
+        -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" \
         -DCW_FFMPEG_PREFIX="$OB/ffmpeg-lgpl" -DCW_SDL2_PREFIX="$OB/sdl2" -DCW_BUNDLE_RPATH=ON \
         -DXENOS_ROOT="$XENOS_ROOT" -DXENON_ROOT="$XENON_ROOT" -DXENON_BUILD="$XB" \
         -DXLIVE_ROOT="$XLIVE_ROOT" -DCMAKE_PREFIX_PATH="$OB/curl" -DOPENSSL_USE_STATIC_LIBS=ON \
@@ -209,7 +219,7 @@ echo "==> tools/release_text_identity.sh (build type is a null on THIS toolchain
 tools/release_text_identity.sh "$MATCH" "$REL"
 
 echo "==> packaging (ldd resolved INSIDE the old base, so the bundled libstdc++ is the base's)"
-# A variant packages into its OWN dist directory: the stage is $OUT/CaseWestRecomp in
+# A variant packages into its OWN dist directory: the stage is $OUT/CaseWestRecompForward in
 # both cases (players should find the same folder name inside either archive), so sharing
 # an $OUT would have one build silently overwrite the other's staged tree.
 tools/release_package_linux.sh "$REL" "${CW_PKG_OUT:-dist}"
@@ -217,10 +227,10 @@ IN
 
 echo
 echo "==> NEXT"
-echo "    tools/release_package_appimage.sh                     # wrap dist/CaseWestRecomp"
+echo "    tools/release_package_appimage.sh                     # wrap dist/CaseWestRecompForward"
 echo "    # AT THE FLOOR (ubuntu:22.04 = glibc 2.35, the base): both must print GATE PASSED"
-echo "    tools/release_gate_clean_container.sh dist/CaseWestRecomp docker.io/library/ubuntu:22.04"
-echo "    tools/release_gate_clean_container.sh dist/CaseWestRecomp-linux-x86_64.AppImage docker.io/library/ubuntu:22.04"
+echo "    tools/release_gate_clean_container.sh dist/CaseWestRecompForward docker.io/library/ubuntu:22.04"
+echo "    tools/release_gate_clean_container.sh dist/CaseWestRecompForward-linux-x86_64.AppImage docker.io/library/ubuntu:22.04"
 echo "    # BELOW the floor (Rocky 9 = glibc 2.34): expected to REFUSE with 'GLIBC_2.35 not found'"
 echo "    # (libavutil needs 2.35) — a demonstration of the documented floor, not a passing gate"
-echo "    tools/release_gate_clean_container.sh dist/CaseWestRecomp quay.io/rockylinux/rockylinux:9-minimal"
+echo "    tools/release_gate_clean_container.sh dist/CaseWestRecompForward quay.io/rockylinux/rockylinux:9-minimal"

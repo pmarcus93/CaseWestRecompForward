@@ -61,6 +61,7 @@ stand as written and must be revisited BEFORE the first line is copied.
 | component | licence | status |
 |---|---|---|
 | **UnleashedRecomp** (hedge-dev) | **GPLv3** | **Architecture and findings only. No code copied, and none may be** — see above. Structural reference; port the method, write our own. |
+| **Xenia** (Ben Vanik) | **BSD 3-Clause** | The packed-mip layout rule (`PackedLevelOffset`, `runtime/gpu/vk_renderer.cpp`) follows its `GetPackedMipOffset`. The notice is `tools/licenses/LICENSE.XENIA.txt` and is in the Mac app. The Windows and Linux packages do not carry it yet. |
 | **plume** (the RHI UnleashedRecomp renders through) | **MIT — licence VERIFIED** (recorded in CLAUDE.md) | Not vendored. MIT, so it carries no copyleft obligation if adopted. |
 | **miniz** (Rich Geldreich / RAD Game Tools) | **public domain / Unlicense** — licence text vendored at `runtime/thirdparty/miniz/LICENSE` | **Vendored** at `runtime/thirdparty/miniz/`, compiled into the runtime. Only its deflate + PNG writer is used (the F8/F9 bug-report capture's screenshot); the archive, stdio and zlib-compatible-name halves are compiled out. |
 

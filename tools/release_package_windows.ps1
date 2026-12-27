@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $BuildDir) { $BuildDir = Join-Path $Root "runtime\build" }
 if (-not $OutDir) { $OutDir = Join-Path $Root "dist" }
-$Name = "CaseWestRecomp"
+$Name = "CaseWestRecompForward"
 $Stage = Join-Path $OutDir $Name
 
 function Fail($msg) { Write-Error "FAIL: $msg"; exit 1 }
@@ -46,7 +46,7 @@ if (Test-Path $stageAssets) {
     $pkgFiles = @(Get-ChildItem (Join-Path $stageAssets "package") -Recurse -File `
         -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1MB })
     if ($player -or $pkgFiles) {
-        $keep = Join-Path $OutDir "CaseWestRecomp.assets.keep"
+        $keep = Join-Path $OutDir "CaseWestRecompForward.assets.keep"
         if (Test-Path $keep) { Fail "leftover $keep exists - a previous repackage did not restore it; resolve by hand" }
         Move-Item $stageAssets $keep
         Write-Host "    preserving play-copy assets ($((Get-ChildItem $keep -Directory | ForEach-Object Name) -join ', '))"
@@ -134,6 +134,17 @@ if ($chips.Count -ne 26) { Fail "tools\release\kbm_chips has $($chips.Count) of 
 New-Item -ItemType Directory -Force (Join-Path $Stage "kbm_chips") | Out-Null
 $chips | Copy-Item -Destination (Join-Path $Stage "kbm_chips")
 Write-Host ("    {0,-20}          26 key-cap prompt icons (our art)" -f "kbm_chips/")
+
+# The other pads' buttons (tools/gen_pad_icons.py), read by cpu/native_kbm.cpp. A missing
+# one would show as an Xbox button among the others, so all 18 of each or refuse.
+foreach ($layout in "playstation", "nintendo") {
+    $icons = @(Get-ChildItem (Join-Path $Root "tools\release\pad_chips\$layout") -Filter *.dxt -ErrorAction SilentlyContinue)
+    if ($icons.Count -ne 18) { Fail "tools\release\pad_chips\$layout has $($icons.Count) of 18 button icons" }
+    $to = Join-Path $Stage "pad_chips\$layout"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    $icons | Copy-Item -Destination $to
+}
+Write-Host ("    {0,-20}          2 x 18 controller button icons (our art)" -f "pad_chips/")
 
 Copy-Item (Join-Path $Root "tools\extract_stfs.py") (Join-Path $Stage "tools")
 Copy-Item (Join-Path $Root "LICENSE") $Stage

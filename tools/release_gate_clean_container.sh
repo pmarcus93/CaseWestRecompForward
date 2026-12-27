@@ -8,7 +8,7 @@
 # built, and fails on the first machine that is not that one. The only honest test is a
 # filesystem where the system copies do not exist.
 #
-# This uses podman with fedora-minimal, which is enough to answer the question — no
+# This uses podman (or Docker) with fedora-minimal, which is enough to answer the question — no
 # SDL2, no ffmpeg, no Vulkan headers, no clang. It is NOT a claim about every
 # distribution; it is the claim that the bundle satisfies itself.
 #
@@ -33,7 +33,7 @@
 # Usage:  tools/release_gate_clean_container.sh [stageDir] [image]
 set -uo pipefail
 
-STAGE=${1:-$(cd "$(dirname "$0")/.." && pwd)/dist/CaseWestRecomp}
+STAGE=${1:-$(cd "$(dirname "$0")/.." && pwd)/dist/CaseWestRecompForward}
 IMAGE=${2:-registry.fedoraproject.org/fedora-minimal:latest}
 
 # THE APPIMAGE MODE (part 104). Given a .AppImage instead of a stage directory, the file
@@ -50,7 +50,10 @@ else
     [ -x "$STAGE/cw_runtime" ] || { echo "FAIL: no $STAGE/cw_runtime" >&2; exit 1; }
     STAGE=$(cd "$STAGE" && pwd)   # podman reads a relative -v source as a VOLUME NAME
 fi
-command -v podman >/dev/null || { echo "FAIL: podman not installed" >&2; exit 1; }
+# podman, or Docker where that is what the machine has (a Mac).
+# shellcheck source=tools/release/container.sh
+. "$(cd "$(dirname "$0")" && pwd)/release/container.sh"
+cw_container_init
 
 # One real microcode blob, so the container run can prove the DXC dlopen works — the
 # library ldd cannot vouch for (it is how the first bundle died, and a shipped build
@@ -77,12 +80,12 @@ PKGFILE=${CW_GATE_PACKAGE:-$(find "$(cd "$(dirname "$0")/.." && pwd)/assets/pack
 # regenerates the KB/M prompt overlay with the C++ generator, and its fecmn.tex
 # must hash to what the PYTHON reference produced in the dev tree — the same
 # byte-identity contract the stfs extract carries. Required, not skipped-if-absent
-# (regenerate with `python3 tools/gen_kbm_icons.py` if this refuses). Case West has
-# no game_patched layer — its Visuals panel is a code hook, not a repacked asset.
+# (regenerate with `python3 tools/gen_kbm_icons.py --chips tools/release/kbm_chips` if this refuses). game_patched holds
+# only the main menu without its online rows; the gate below checks that it was written.
 OVERLAY_REF="$(cd "$(dirname "$0")/.." && pwd)/assets/game_kbm/data/frontend/fecmn.tex"
 [ -f "$OVERLAY_REF" ] \
-    || { echo "FAIL: no $OVERLAY_REF — run tools/gen_kbm_icons.py first" >&2; exit 1; }
-OVERLAY_SHA=$(sha256sum "$OVERLAY_REF" | cut -d' ' -f1)
+    || { echo "FAIL: no $OVERLAY_REF — run tools/gen_kbm_icons.py --chips tools/release/kbm_chips first" >&2; exit 1; }
+OVERLAY_SHA=$(cw_sha256 "$OVERLAY_REF")
 
 # `-i` is load-bearing and its absence is why the first run of this gate printed
 # "GATE PASSED" having executed nothing: without it podman does not attach stdin, the
@@ -92,15 +95,18 @@ OVERLAY_SHA=$(sha256sum "$OVERLAY_REF" | cut -d' ' -f1)
 # same afternoon that gotcha was read. The marker check below is the belt to this
 # brace: the gate now requires evidence that its body executed, not just an exit code.
 if [ "$APPIMAGE_MODE" = 1 ]; then
-    echo "==> $IMAGE, AppImage mounted read-only at /cz.AppImage (extracted in-container)"
-    MOUNT=(-v "$STAGE:/cz.AppImage:ro,Z")
+    echo "==> $IMAGE, AppImage mounted read-only at /cw.AppImage (extracted in-container)"
+    MOUNT=(-v "$STAGE:/cw.AppImage:ro,Z")
+    # In the folder that is mounted anyway. It decides whether this engine can start the
+    # file as shipped, and says so in the output when it cannot (Docker on a Mac).
+    cp "$(cd "$(dirname "$0")" && pwd)/release/appimage_marker.sh" "$UCODE_DIR/" || exit 1
 else
     echo "==> $IMAGE, bundle mounted read-only at /app"
     MOUNT=(-v "$STAGE:/app:ro,Z")
 fi
 LOG=$(mktemp)
 trap 'rm -f "$LOG"; rm -rf "$UCODE_DIR"' EXIT
-podman run --rm -i "${MOUNT[@]}" -v "$UCODE_DIR:/ucode:Z" \
+"${CW_RUN[@]}" --rm -i "${MOUNT[@]}" -v "$UCODE_DIR:/ucode:Z" \
     -v "$PKGFILE:/pkg/package:ro,Z" -e "CW_GATE_OVERLAY_SHA=$OVERLAY_SHA" \
     -e "APPIMAGE_MODE=$APPIMAGE_MODE" \
     -e "CW_GATE_SYSTEM_CXX=${CW_GATE_SYSTEM_CXX:-}" \
@@ -111,8 +117,10 @@ set -u
 APP=/app
 if [ "$APPIMAGE_MODE" = 1 ]; then
     echo "--- extracting the AppImage with its own runtime (--appimage-extract):"
-    cp /cz.AppImage /tmp/cz.AppImage && chmod +x /tmp/cz.AppImage
-    (cd /tmp && ./cz.AppImage --appimage-extract >/dev/null 2>&1) \
+    . /ucode/appimage_marker.sh
+    appimage_test_copy /cw.AppImage /tmp/cw.AppImage \
+        || { echo "    no copy of the AppImage to test"; exit 4; }
+    (cd /tmp && ./cw.AppImage --appimage-extract >/dev/null 2>&1) \
         || { echo "    the AppImage runtime could not extract itself here"; exit 4; }
     APP=/tmp/squashfs-root/usr
     [ -x "$APP/cw_runtime" ] || { echo "    no usr/cw_runtime in the extracted image"; exit 4; }
@@ -222,7 +230,7 @@ else
 fi
 
 echo "--- the bundle carries the release files:"
-for f in README.md THIRD_PARTY.md LICENSE cw_defaults.env prewarm.keys vs_recipes.bin lib/libdxcompiler.so lib/LICENSE.DXC; do
+for f in README.md CHANGELOG.md THIRD_PARTY.md LICENSE cw_defaults.env prewarm.keys vs_recipes.bin lib/libdxcompiler.so lib/LICENSE.DXC lib/LICENSE.XENIA; do
     if [ -e "$APP/$f" ]; then echo "    $f present"; else echo "    $f MISSING"; fi
 done
 
@@ -246,7 +254,8 @@ if CW_ROOT=/w $APP/cw_runtime --gen-overlays >/tmp/overlay.log 2>&1; then
     for f in /w/assets/game_kbm/data/frontend/fecmn.tex \
              /w/assets/game_kbm/data/frontend/str_en.bcs \
              /w/assets/game_kbm/data/frontend/ingame.big \
-             /w/assets/game_kbm/glyph_swap.bin; do
+             /w/assets/game_kbm/glyph_swap.bin \
+             /w/assets/game_patched/data/frontend/mainmenu.big; do
         [ -f "$f" ] || { echo "    overlay output MISSING: $f"; ok=0; }
     done
     # The byte-identity spot check against the Python reference in the dev tree:
@@ -279,10 +288,10 @@ fi
 if [ "$APPIMAGE_MODE" = 1 ]; then
     echo "--- the AppImage through its OWN runtime + AppRun (extract-and-run; a player's"
     echo "    launch FUSE-mounts instead, same bytes), and the root beside the image:"
-    mkdir -p /tmp/beside && cp /tmp/cz.AppImage /tmp/beside/cz.AppImage
-    ai_smoke=$( (cd /tmp/beside && ./cz.AppImage --appimage-extract-and-run --smoke 2>&1) | tail -1)
+    mkdir -p /tmp/beside && cp /tmp/cw.AppImage /tmp/beside/cw.AppImage
+    ai_smoke=$( (cd /tmp/beside && ./cw.AppImage --appimage-extract-and-run --smoke 2>&1) | tail -1)
     echo "    $ai_smoke"
-    ai_root=$( (cd /tmp/beside && CW_LAUNCHER=0 CW_NO_WINDOW=1 CW_NO_AUDIO_OUT=1 timeout 30 ./cz.AppImage --appimage-extract-and-run 2>&1) | grep -m1 '^\[paths\] root' || true)
+    ai_root=$( (cd /tmp/beside && CW_LAUNCHER=0 CW_NO_WINDOW=1 CW_NO_AUDIO_OUT=1 timeout 30 ./cw.AppImage --appimage-extract-and-run 2>&1) | grep -m1 '^\[paths\] root' || true)
     echo "    $ai_root"
     if echo "$ai_smoke" | grep -q "OK: every generated symbol resolved" \
        && echo "$ai_root" | grep -q "root /tmp/beside (appimage)" \
@@ -343,6 +352,9 @@ grep -q " MISSING" "$LOG" && {
     missing_marker=1; }
 
 if [ $rc -eq 0 ] && [ $missing_marker -eq 0 ]; then
+    if grep -q "TESTING A COPY" "$LOG"; then
+        echo "(on a copy of the AppImage with its three marker bytes zeroed; see the NOTE above)"
+    fi
     echo "GATE PASSED"
     exit 0
 fi

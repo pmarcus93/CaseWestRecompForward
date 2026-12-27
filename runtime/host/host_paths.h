@@ -32,7 +32,7 @@
 //      the first directory that contains an `assets` subdirectory. This covers BOTH
 //      layouts with one rule:
 //         dev      <repo>/runtime/build/cw_runtime   -> <repo>          (2 levels up)
-//         release  CaseWestRecomp/cw_runtime         -> CaseWestRecomp  (0 levels up)
+//         release  CaseWestRecompForward/cw_runtime  -> CaseWestRecompForward  (0 levels up)
 //      The release tree ships assets/package/PUT_YOUR_GAME_HERE.txt precisely so that
 //      `assets` exists before the player has done anything (release-plan §2.2).
 //   3. Failing that, the executable's own directory. A first-run build whose `assets`
@@ -57,6 +57,10 @@ const std::filesystem::path& ShippedDir();
 
 // The installation root, resolved as above. Cached; the first call decides.
 const std::filesystem::path& Root();
+
+// A path as UTF-8 text, for a message box or a line of the log. path::string() is in the
+// ANSI code page on Windows, so a folder named after a player called João came out garbled.
+std::string Utf8(const std::filesystem::path& p);
 
 // How Root() was decided — "CW_ROOT", "appimage", "assets-walk" or "exe-dir". For the log line and
 // for anything that wants to refuse when the root was merely guessed.

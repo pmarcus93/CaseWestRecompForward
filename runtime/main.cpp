@@ -61,6 +61,7 @@ extern "C" int __llvm_profile_write_file(void) __attribute__((weak));
 #else
 static int (*const __llvm_profile_write_file)(void) = nullptr;
 #endif
+#include "gpu/pm4.h"
 #include "gpu/shader_prebuild.h"
 #include "gpu/shader_translator.h"
 #include "gpu/vk_renderer.h"
@@ -69,6 +70,7 @@ static int (*const __llvm_profile_write_file)(void) = nullptr;
 #include "host/bug_report.h"
 #include "host/log_file.h"
 #include "host/overlay_gen.h"
+#include "host/project_version.h"
 #include "host/stfs_extract.h"
 #include "host/settings.h"
 #include "host/window.h"
@@ -196,6 +198,7 @@ int RunSmoke()
 bool RunDiag()
 {
     const char* T = "[diag]";
+    fprintf(stderr, "%s %s %s (%s)\n", T, ProjectName(), ProjectVersion(), ProjectBuild());
     fprintf(stderr, "%s cw_runtime --diag (built %s %s, %s)\n", T, __DATE__, __TIME__,
 #if defined(__clang__)
             "clang " __clang_version__
@@ -357,6 +360,30 @@ static void ReportOptionFlags()
     g_optionFlagReport.clear();
 }
 
+#if defined(__APPLE__)
+// A BUNDLE USES ONLY ITS OWN DRIVER (Case Zero 0e3eb6a). The Vulkan loader also reads the
+// system's driver directories, and Finder starts an app without XDG_DATA_DIRS, which adds
+// Homebrew's. There Mesa installs KosmicKrisp and llvmpipe, and Homebrew has a MoltenVK of
+// its own, which then loads beside the bundled one. The bundle ships the MoltenVK it was
+// tested with, so the loader gets that manifest alone. A build outside a bundle has no such
+// manifest and keeps the loader's own search. VK_DRIVER_FILES or VK_ICD_FILENAMES in the
+// environment wins. Call it before anything loads Vulkan.
+static void UseBundledVulkanDriver()
+{
+    const std::filesystem::path icd =
+        HostPaths::ShippedDir() / "vulkan" / "icd.d" / "MoltenVK_icd.json";
+    std::error_code ec;
+    if (getenv("VK_DRIVER_FILES") || getenv("VK_ICD_FILENAMES"))
+        fprintf(stderr, "[host] Vulkan driver list from the environment\n");
+    else if (std::filesystem::exists(icd, ec))
+    {
+        setenv("VK_DRIVER_FILES", icd.c_str(), /*overwrite=*/0);
+        fprintf(stderr, "[host] Vulkan driver: the bundled MoltenVK only (%s; set "
+                        "VK_DRIVER_FILES to override)\n", icd.c_str());
+    }
+}
+#endif
+
 int main(int argc, char** argv)
 {
     ConsumeOptionFlags(argc, argv);
@@ -479,6 +506,9 @@ int main(int argc, char** argv)
     if (argc > 1 && strcmp(argv[1], "--diag") == 0)
     {
         LogFile::Begin(HostPaths::Root(), "cw_diag.txt");
+#if defined(__APPLE__)
+        UseBundledVulkanDriver(); // so it reports the driver a run would use
+#endif
         const bool ok = RunDiag();
         LogFile::End();
         return ok ? 0 : 1;
@@ -488,6 +518,7 @@ int main(int argc, char** argv)
     // the data root — the bundle directory, or beside the .AppImage — rotated once.
     // A player who double-clicked has no console; this is what they attach instead.
     LogFile::Begin(HostPaths::Root(), "cw_runtime.log");
+    fprintf(stderr, "[version] %s %s (%s)\n", ProjectName(), ProjectVersion(), ProjectBuild());
     ReportOptionFlags();
 
     // Where everything is, decided once and printed once. It used to be
@@ -531,6 +562,36 @@ int main(int argc, char** argv)
                     key.c_str(), val.c_str(), key.c_str());
         }
     }
+    Pm4_ReadTileOnceEnv();
+
+#if defined(__APPLE__)
+    // MOLTENVK ENCODES ON ITS OWN QUEUE (Case Zero a35f13f). By default MoltenVK turns the
+    // frame's Vulkan commands into Metal INSIDE vkQueueSubmit, on the calling thread, which
+    // is cw-draw. MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0 moves that work to a GCD queue.
+    // Case Zero measured it on an M4 Pro, on frames of 8,000 draws or more: cz-draw CPU
+    // about 10.8 -> 6.6 ms a frame, GPU time unchanged. Those are not Case West numbers
+    // (docs/imported-fixes.md section 21 has ours).
+    //
+    // The hazard: the encode now reads command state AFTER submit returns, so a descriptor
+    // rewritten while its frame is pending would show as an occasional wrong texture. For
+    // any such report try CW_MVK_SYNC_SUBMIT=1 first: it leaves MoltenVK's own default.
+    // Set before anything can load MoltenVK, which reads its configuration once. An
+    // explicit MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS in the environment always wins.
+    // The explicit variable is tested first, so the log names the side that is really in use.
+    if (const char* mvk = getenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"))
+        fprintf(stderr, "[host] MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=%s from the environment%s\n",
+                mvk, getenv("CW_MVK_SYNC_SUBMIT") ? " (CW_MVK_SYNC_SUBMIT ignored)" : "");
+    else if (getenv("CW_MVK_SYNC_SUBMIT"))
+        fprintf(stderr, "[host] MoltenVK submits synchronous, on the submitting thread "
+                        "(CW_MVK_SYNC_SUBMIT)\n");
+    else
+    {
+        setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", /*overwrite=*/0);
+        fprintf(stderr, "[host] MoltenVK encodes submits on its own queue "
+                        "(CW_MVK_SYNC_SUBMIT=1 is the control)\n");
+    }
+    UseBundledVulkanDriver();
+#endif
 
     const std::string xexDefault = HostPaths::GameXex().string();
     const char* xexPath = argc > 1           ? argv[1]
@@ -542,13 +603,18 @@ int main(int argc, char** argv)
     // player's double-click gets it and no dev recipe changes. The settings need
     // their home decided before the launcher edits them; the same calls run again
     // below on the normal path and are idempotent (the migration guards itself).
+    bool fromLauncher = false;
+    static const char* const kDamagedGame =
+        "The game's program file (default.xex) is damaged, or is not Dead Rising 2: Case "
+        "West's.\n\nDrop your package on the launcher to install it again.";
     {
         const char* l = getenv("CW_LAUNCHER");
         if (l && *l && strcmp(l, "0") != 0)
         {
+            fromLauncher = true;
             ContentSetRootFromGameDir(HostPaths::Game().string());
             Settings_Load((ContentSettingsDir() / "cw_settings.txt").string());
-            if (!Host_RunLauncher())
+            if (!Host_RunLauncher(xexPath))
                 return 0; // the player closed the launcher: a quit, not an error
         }
     }
@@ -576,6 +642,7 @@ int main(int argc, char** argv)
         // part 85): §2.3 asks for a moving bar, because the player this runs for
         // may have no console at all. Begin refuses harmlessly when headless.
         bool progressWindow = false;
+        std::string unpackError;
         {
             const char* noExtract = getenv("CW_NO_STFS_EXTRACT");
             std::error_code ec;
@@ -586,15 +653,14 @@ int main(int argc, char** argv)
                 FirstRun::FoundPackage(&pkg))
             {
                 progressWindow = Host_ProgressBegin("PREPARING FIRST RUN");
-                std::string err;
-                if (!StfsExtract::Extract(pkg, HostPaths::Game(), err,
+                if (!StfsExtract::Extract(pkg, HostPaths::Game(), unpackError,
                         [](uint64_t doneB, uint64_t totalB) {
                             char l[64];
                             snprintf(l, sizeof l, "UNPACKING GAME DATA - %u OF %u MB",
                                      unsigned(doneB >> 20), unsigned(totalB >> 20));
                             Host_ProgressUpdate(l, totalB ? float(double(doneB) / double(totalB)) : 1.f);
                         }))
-                    fprintf(stderr, "[extract] FAILED: %s\n", err.c_str());
+                    fprintf(stderr, "[extract] FAILED: %s\n", unpackError.c_str());
             }
         }
         // Release D.3: a missing shader cache stops being a refusal the moment the
@@ -644,7 +710,19 @@ int main(int argc, char** argv)
         if (progressWindow)
             Host_ProgressEnd();
         if (!FirstRun::Gate(renderer, xexPath))
+        {
+            // The console text the gate just printed is all a developer needs. A player who
+            // pressed PLAY has no console: tell them in a window, and when the unpack is
+            // what failed, tell them that and not which Python command to run.
+            if (fromLauncher)
+                Host_ShowBootFailure(
+                    unpackError.empty()
+                        ? FirstRun::Explain(FirstRun::Check(xexPath), xexPath)
+                        : "The game could not be unpacked from its package.\n\n" + unpackError +
+                              "\n\nThe package may be damaged. Install it again from "
+                              "your own copy: drop it on the launcher.");
             return 1;
+        }
     }
 
     // Before anything can fault. A SIGSEGV in recompiled code otherwise reports only
@@ -670,9 +748,9 @@ int main(int argc, char** argv)
             fprintf(stderr, "\n[host] signal %d — dumping renderer counters and exiting.\n",
                     s);
             ::VkRenderer_DumpStats();
-            ::GapProbe_Report();
-            ::FeProbe_Report();
             ::VkRenderer_SavePipelineCache();
+            ::GapProbe_Report();   // these two read guest memory: after the cache
+            ::FeProbe_Report();
             // A PGO-instrumented build (-DCW_PPC_PGO=generate, part 116) writes its
             // profile from an atexit hook, and _Exit skips those — so the first
             // profiling run produced a 0-byte .profraw. The symbol is weak: absent in
@@ -689,6 +767,8 @@ int main(int argc, char** argv)
     if (!cw_timebase::init())
     {
         fprintf(stderr, "runtime: timebase calibration failed\n");
+        if (fromLauncher)
+            Host_ShowBootFailure("The processor's clock could not be measured.");
         return 1;
     }
 
@@ -775,6 +855,8 @@ int main(int argc, char** argv)
                 "hardcodes the retail one and fails silently. See gotcha 15 and "
                 "docs/xenonrecomp-upstream-bugs.md.\n",
                 xexPath, image.base, image.size, image.sections.size());
+        if (fromLauncher)
+            Host_ShowBootFailure(kDamagedGame);
         return 1;
     }
 
@@ -845,6 +927,8 @@ int main(int argc, char** argv)
     if (!g_memory.FindFunction(uint32_t(image.entry_point)))
     {
         fprintf(stderr, "runtime: entry point 0x%zX was not recompiled\n", image.entry_point);
+        if (fromLauncher)
+            Host_ShowBootFailure(kDamagedGame);
         return 1;
     }
 
@@ -860,7 +944,7 @@ int main(int argc, char** argv)
     // never blocks, so this costs the boot nothing whether or not the player
     // has an account or a network.
     CwXlive_Start(XexTitleId());
-    // The bug-report capture (F8/F9 -> the launcher's Issues tab): after the account,
+    // The bug-report capture (F8/F9): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.
     BugReport_Init();
 

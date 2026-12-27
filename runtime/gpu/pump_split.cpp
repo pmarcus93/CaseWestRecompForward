@@ -28,6 +28,11 @@
 #include <pthread.h>
 #include <time.h>
 #endif
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #define SPLIT_PAUSE() _mm_pause()
@@ -37,6 +42,7 @@
 
 #include "../cpu/fence_wait.h"
 #include "../cpu/thread_budget.h"
+#include "../cpu/thread_counters.h"
 #include "../cpu/timebase.h"
 #include "../host/window.h"
 #include "pm4.h"
@@ -66,6 +72,7 @@ constexpr uint32_t kStore = 0xFFFE0002u;      // va, value
 constexpr uint32_t kIrq = 0xFFFC0000u;        // (no payload)
 constexpr uint32_t kSwap = 0xFFFB0003u;       // front, w, h
 constexpr uint32_t kShader = 0xFFFA0006u;     // type, sizeDwords, hash lo/hi, ptr lo/hi
+constexpr uint32_t kTileClear = 0xFFF90003u;  // copy control, colour clear, depth clear
 constexpr uint32_t kDrawKind = 0xFFFDu;       // low halfword = payload dwords
 
 struct DrawRec
@@ -82,23 +89,26 @@ uint32_t* g_log = nullptr;
 uint8_t* g_base = nullptr;
 void (*g_deliver)() = nullptr;
 
-uint64_t g_head = 0;                       // W-private write position
+// Each group below has ONE writing thread and starts its own pair of cache lines, so a
+// thread's private bookkeeping never shares a line with a word the other one polls.
+alignas(128) uint64_t g_head = 0;           // W-private write position
+uint64_t g_tailSeen = 0;                   // W-private: the last g_tail it loaded
 // The trailing register run, if the last record is one and it is unpublished: a run
 // contiguous with it is appended to it rather than started as a new record. The guest
 // writes its constants in many adjacent runs (part 109's census: 64.6% of runs are 1-7
 // dwords), and every record costs D a dependent header load.
 uint64_t g_lastRunHdr = ~0ull;
 uint32_t g_lastRunEnd = 0;                 // index just past the trailing run
-std::atomic<uint64_t> g_pub{ 0 };          // W -> D: records complete up to here
-std::atomic<uint64_t> g_tail{ 0 };         // D -> W: consumed up to here
-uint64_t g_tailLocal = 0;                  // D-private
+alignas(128) std::atomic<uint64_t> g_pub{ 0 };          // W -> D: records complete up to here
+alignas(128) std::atomic<uint64_t> g_tail{ 0 };         // D -> W: consumed up to here
+alignas(128) uint64_t g_tailLocal = 0;      // D-private
 
 // The interrupt hand-off (design point 2).
-std::atomic<uint64_t> g_irqRequested{ 0 };
+alignas(128) std::atomic<uint64_t> g_irqRequested{ 0 };
 std::atomic<uint64_t> g_irqDelivered{ 0 };
 
 // D's park when the stream is empty (menus, loads, a guest waiting on us).
-std::mutex g_parkMx;
+alignas(128) std::mutex g_parkMx;
 std::condition_variable g_parkCv;
 std::atomic<bool> g_dSleeping{ false };
 // W's nap between ticks, made interruptible so an interrupt request from D does not
@@ -106,6 +116,57 @@ std::atomic<bool> g_dSleeping{ false };
 std::mutex g_napMx;
 std::condition_variable g_napCv;
 std::atomic<bool> g_wNapping{ false };
+
+// CW_PUMP_WAKE=1: W stops sleeping through the two things a dry `cw-draw` waits for.
+//   * the guest's ring kick ends the nap (NoteKick). Without it a kick that lands during a
+//     nap waits the nap out, and on Windows a nap is 1-2 ms whatever was asked for;
+//   * held at a WAIT_REG_MEM that only the title's vblank ISR releases (the swap queue's
+//     [mirror+4], once a frame), W waits for exactly the next vblank, which W itself
+//     delivers. Windows only: elsewhere the nap ladder is fine enough.
+// =2 is the kick half alone. Both counts stay 0 with the arm off, so the nap's predicate is
+// then the old one.
+std::atomic<uint64_t> g_kicks{ 0 };       // guest threads: kicks so far
+std::atomic<uint64_t> g_kickWakes{ 0 };   // ...of which found W napping
+uint64_t g_kicksSeen = 0;                 // W: kicks up to its last nap
+
+// CW_PUMP_NAP_CENSUS=1: what W's naps wait for and what ends them, every 5 s. W-private.
+// Rows: the ring was drained / held at a WAIT_REG_MEM whose word has one of our own stores
+// still queued / held on any other word. `landed` = that store landed during the nap, so a
+// wake from D at the store would have ended it. `dry` = the part of the naps with D out of
+// work at the end of them: the only part that costs the frame anything.
+uint32_t g_heldVa = 0;                    // the word of the last unmet wait since the last nap
+uint64_t g_heldPos = 0;                   // our queued store to it (0 = none)
+std::atomic<uint64_t> g_dIdleSince{ 0 };  // D: when it ran dry (0 = busy), for the census
+// =N (N >= 16) alternates in one process: N swaps on, N off, on in the even blocks. Two runs
+// minutes apart are not comparable on a laptop whose clock drifts; neighbouring blocks are.
+extern Stats g_stats;
+int WakeArm()
+{
+    static const int arm = [] {
+        const char* e = getenv("CW_PUMP_WAKE");
+        // ON BY DEFAULT ON WINDOWS, as in Case Zero, which measured it there; =0 is the
+        // control. Off elsewhere: the vblank half is Windows-only, and Case Zero found no
+        // difference from the kick half alone. Nothing is measured on Case West yet.
+#if defined(_WIN32)
+        constexpr int kDefault = 1;
+#else
+        constexpr int kDefault = 0;
+#endif
+        const int v = e && *e ? atoi(e) : kDefault;
+        if (v == 0)
+            fprintf(stderr, "[split] CW_PUMP_WAKE=0 — the walk naps by the clock (%s)\n",
+                    kDefault ? "the control" : "the default here");
+        if (v >= 16)
+            fprintf(stderr, "[split] CW_PUMP_WAKE=%d — ALTERNATING: %d swaps on, %d off\n", v, v, v);
+        else if (v)
+            fprintf(stderr, "[split] CW_PUMP_WAKE=%d — a ring kick ends the walk's nap%s\n", v,
+                    v == 1 ? ", and a frame held for the vblank is released on time" : "");
+        return v;
+    }();
+    if (arm < 16)
+        return arm;
+    return (g_stats.swaps / uint64_t(arm)) & 1 ? 0 : 1;
+}
 
 // D's replica register file. 0x8000 dwords — pm4's kRegCount, restated here because the
 // two must agree and pm4.cpp's is file-local; a run header's index cannot exceed it.
@@ -122,10 +183,21 @@ uint32_t g_palCover = 0, g_palPartial = 0, g_palCoverBursts = 0, g_palPartialBur
 uint32_t g_palHigh = 0;
 
 Stats g_stats{};
-// Another thread's CPU clock: pthread_getcpuclockid is Linux-only (macOS has none), so
-// WalkCpuSeconds reports -1 ("not measured") there, as it does on Windows.
+// The walk thread's CPU clock, read from the renderer's [fps] line on another thread.
+// Each platform spells "another thread's CPU time" differently, so the walk thread
+// captures its own handle at Start: a clock id on Linux, a real thread handle on Windows
+// (GetCurrentThread() is a pseudo-handle that means "the caller", useless to a reader on
+// another thread), a Mach port on macOS. Same sources as GuestThread::CpuSecondsOf, so the
+// `walk cpu` and `guest main/draw` columns are comparable. Until 2026-12-21 only Linux had
+// one, and the column read -1 on Windows and macOS.
 #if defined(__linux__)
 clockid_t g_wClock;
+bool g_haveWClock = false;
+#elif defined(_WIN32)
+HANDLE g_wThread = nullptr;
+bool g_haveWClock = false;
+#elif defined(__APPLE__)
+mach_port_t g_wMachThread = MACH_PORT_NULL;
 bool g_haveWClock = false;
 #endif
 
@@ -170,8 +242,12 @@ inline uint32_t* Reserve(uint64_t need)
     const uint64_t pad = (off + need > kLogDwords) ? (kLogDwords - off) : 0;
     for (;;)
     {
-        const uint64_t tail = g_tail.load(std::memory_order_acquire);
-        if (g_head + pad + need - tail <= kLogDwords)
+        // The last tail seen is only ever too OLD, which understates the free space: load
+        // the shared word again only when it says the ring is full.
+        if (g_head + pad + need - g_tailSeen <= kLogDwords)
+            break;
+        g_tailSeen = g_tail.load(std::memory_order_acquire);
+        if (g_head + pad + need - g_tailSeen <= kLogDwords)
             break;
         ++g_stats.wSpaceWaits;
         ServiceInterrupts();
@@ -183,6 +259,52 @@ inline uint32_t* Reserve(uint64_t need)
         g_head += pad;
     }
     return g_log + (g_head & kLogMask);
+}
+
+void NapCensus(uint64_t ns, bool byIrq, bool byKick)
+{
+    static const bool on = getenv("CW_PUMP_NAP_CENSUS") != nullptr;
+    if (!on)
+        return;
+    struct Row { uint64_t n[3], ns[3], landed, landedNs, dryNs, dry; uint32_t va, val; };   // cause: clock, irq, kick
+    static Row rows[3] = {};
+    static uint64_t t0 = NowNs(), swaps0 = 0;
+    const int r = !g_heldVa ? 0 : g_heldPos ? 1 : 2, c = byIrq ? 1 : byKick ? 2 : 0;
+    ++rows[r].n[c];
+    rows[r].ns[c] += ns;
+    const uint64_t end = NowNs();
+    if (const uint64_t since = g_dIdleSince.load(std::memory_order_acquire))
+    {
+        ++rows[r].dry;
+        rows[r].dryNs += end > since ? std::min(ns, end - since) : 0;
+    }
+    if (r == 2 && c == 0)
+    {
+        rows[r].va = g_heldVa;            // the last one, and what it holds now
+        rows[r].val = __builtin_bswap32(*reinterpret_cast<volatile uint32_t*>(g_base + g_heldVa));
+    }
+    if (r == 1 && c != 1 && g_tail.load(std::memory_order_acquire) >= g_heldPos)
+    {
+        ++rows[r].landed;
+        rows[r].landedNs += ns;
+    }
+    const uint64_t now = NowNs();
+    if (now - t0 < 5000000000ull)
+        return;
+    const uint64_t swaps = g_stats.swaps;
+    const double f = double(swaps - swaps0 ? swaps - swaps0 : 1);
+    const char* names[3] = { "drained", "held:ours", "held:other" };
+    for (int i = 0; i < 3; ++i)
+        fprintf(stderr, "[napcensus] %-10s per frame: clock %.2f ms x%.2f | irq %.2f ms x%.2f | "
+                        "kick %.2f ms x%.2f | landed %.2f ms x%.2f | dry %.2f ms x%.2f | last %08X=%08X\n", names[i],
+                double(rows[i].ns[0]) * 1e-6 / f, double(rows[i].n[0]) / f,
+                double(rows[i].ns[1]) * 1e-6 / f, double(rows[i].n[1]) / f,
+                double(rows[i].ns[2]) * 1e-6 / f, double(rows[i].n[2]) / f,
+                double(rows[i].landedNs) * 1e-6 / f, double(rows[i].landed) / f,
+                double(rows[i].dryNs) * 1e-6 / f, double(rows[i].dry) / f, rows[i].va, rows[i].val);
+    memset(rows, 0, sizeof rows);
+    t0 = now;
+    swaps0 = swaps;
 }
 
 // W: the record is complete; let D have it. Called after every record that D must act
@@ -231,10 +353,26 @@ void RunInterrupt()
     ++g_stats.interrupts;
 }
 
+// How far D may run past its last `g_tail` publish on DRAW records alone (Case Zero
+// 0db0ebe). The release store after every record bounced `g_tail`'s line between the two
+// cores on every draw (2.6% of the draw thread in Case Zero). Only two readers care, and
+// neither needs a draw published: W's space check (the ring is 8M dwords by default and
+// 512K at the CW_PUMP_SPLIT_MB=2 minimum, so 4,096 of lag is at most 1/128 of it and
+// `wSpaceWaits` stays 0) and the run-ahead table, which asks "has D LANDED this store?".
+// So every STORE is still published the moment it lands, as are interrupts, swaps, shader
+// binds and the end of every Consume (the stream running dry).
+// CW_SPLIT_PUBLISH_EVERY=1 is the control arm: publish after every record, as before.
+constexpr uint64_t kPublishDwords = 4096;
+
 // D: consume records up to `limit`.
 void Consume(uint64_t limit)
 {
+    static const bool publishEvery = [] {
+        const char* e = getenv("CW_SPLIT_PUBLISH_EVERY");
+        return e && *e && strcmp(e, "0") != 0;
+    }();
     uint64_t t = g_tailLocal;
+    uint64_t published = t;   // the last value this call stored to g_tail
     while (t < limit)
     {
         // The stream is a sequence of lines DIRTY IN W's L2, and every header depends
@@ -273,6 +411,8 @@ void Consume(uint64_t limit)
                 t += 1;
                 g_tailLocal = t;
                 g_tail.store(t, std::memory_order_release);
+                published = t;
+                ++g_stats.tailPublishes;
                 RunInterrupt();
                 g_lastKind = 3;
                 break;
@@ -283,12 +423,19 @@ void Consume(uint64_t limit)
                 const uint32_t hh = g_log[(t + 3) & kLogMask];
                 t += 4;
                 VkRenderer_OnSwap(g_base, front, w, hh);
+                ThreadCounters::Frame();
+                ThreadCounters::Tick("cw-draw");
                 Host_Present(front, w, hh);
                 cw_timebase::AdvanceFrame();
                 ++g_stats.swaps;
                 g_lastKind = 4;
                 break;
             }
+            case kTileClear:
+                VkRenderer_ClearRightTile(g_log[(t + 1) & kLogMask], g_log[(t + 2) & kLogMask],
+                                          g_log[(t + 3) & kLogMask]);
+                t += 4;
+                break;
             case kShader:
             {
                 const uint32_t type = g_log[(t + 1) & kLogMask];
@@ -312,6 +459,12 @@ void Consume(uint64_t limit)
                     t += n + 1;
                     RunDraw(r);
                     g_lastKind = 1;
+                    // A draw obliges W to nothing: publish only every kPublishDwords.
+                    if (!publishEvery && t - published < kPublishDwords)
+                    {
+                        g_tailLocal = t;
+                        continue;
+                    }
                     break;
                 }
                 // An unknown header is a corrupt stream; stop rather than guess.
@@ -321,13 +474,20 @@ void Consume(uint64_t limit)
                 for (;;)
                     std::this_thread::sleep_for(std::chrono::seconds(1));
         }
-        // Publish consumption after every non-run record: W's space check and the
-        // run-ahead table read it, and a run is never the last record before a draw.
+        // Publish consumption after every non-run record except a draw within
+        // kPublishDwords of the last publish: W's space check and the run-ahead table read
+        // it, and a run is never the last record before a draw.
         g_tailLocal = t;
         g_tail.store(t, std::memory_order_release);
+        published = t;
+        ++g_stats.tailPublishes;
     }
     g_tailLocal = t;
-    g_tail.store(t, std::memory_order_release);
+    if (published != t)
+    {
+        g_tail.store(t, std::memory_order_release);
+        ++g_stats.tailPublishes;
+    }
 }
 
 void DrawThread()
@@ -345,6 +505,7 @@ void DrawThread()
         // dry a few times a frame for tens of microseconds each (W is gated by the guest
         // producing packets), and a park/unpark round trip costs more than the gap.
         const uint64_t tIdle = NowNs();
+        g_dIdleSince.store(tIdle, std::memory_order_release);
         for (int i = 0; i < 16000 && pub == g_tailLocal; ++i)
         {
             SPLIT_PAUSE();
@@ -360,6 +521,7 @@ void DrawThread()
             });
             g_dSleeping.store(false, std::memory_order_seq_cst);
         }
+        g_dIdleSince.store(0, std::memory_order_release);
         const uint64_t idle = NowNs() - tIdle;
         g_stats.dIdleNs += idle;
         g_stats.dIdleByKindNs[g_lastKind < 5 ? g_lastKind : 0] += idle;
@@ -422,6 +584,13 @@ bool Start(uint8_t* base, void (*deliverInterrupt)())
     memcpy(g_regsD, Pm4_Registers(), sizeof g_regsD);
 #if defined(__linux__)
     g_haveWClock = pthread_getcpuclockid(pthread_self(), &g_wClock) == 0;
+#elif defined(_WIN32)
+    // Never closed: the walk thread lives as long as the process.
+    g_wThread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
+    g_haveWClock = g_wThread != nullptr;
+#elif defined(__APPLE__)
+    g_wMachThread = pthread_mach_thread_np(pthread_self());
+    g_haveWClock = g_wMachThread != MACH_PORT_NULL;
 #endif
     ThreadBudget_Note("draw", 1,
                       "CW_PUMP_SPLIT=1: the renderer on its own core; the pump thread keeps "
@@ -448,8 +617,10 @@ void LogRun(uint32_t index, uint32_t count, const uint32_t* src)
         {
             for (;;)
             {
-                const uint64_t tail = g_tail.load(std::memory_order_acquire);
-                if (g_head + count - tail <= kLogDwords)
+                if (g_head + count - g_tailSeen <= kLogDwords)
+                    break;
+                g_tailSeen = g_tail.load(std::memory_order_acquire);
+                if (g_head + count - g_tailSeen <= kLogDwords)
                     break;
                 ++g_stats.wSpaceWaits;
                 ServiceInterrupts();
@@ -530,8 +701,21 @@ void EnqueueInterrupt()
     Publish();
 }
 
+void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth)
+{
+    uint32_t* p = Reserve(4);
+    p[0] = kTileClear;
+    p[1] = control;
+    p[2] = color;
+    p[3] = depth;
+    g_head += 4;
+    ++g_stats.ops;
+    Publish();
+}
+
 void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height)
 {
+    ThreadCounters::Tick("cw-pump");
     uint32_t* p = Reserve(4);
     p[0] = kSwap;
     p[1] = frontBuffer;
@@ -562,24 +746,104 @@ void EnqueueShaderBind(uint32_t type, uint64_t hash, const uint8_t* code, uint32
     Publish();
 }
 
-void Nap(int us)
+void Nap(int us, int64_t vblankInNs)
 {
     if (!g_on)
     {
         std::this_thread::sleep_for(std::chrono::microseconds(us));
         return;
     }
+    // CW_PUMP_NAP=1 — the latency bound for CW_PUMP_WAKE, not a setting: nap exactly as
+    // long as asked, by a paused spin that burns the core. wait_for on Windows rounds
+    // 5-100 us up to whole scheduler ticks (1.0-2.0 ms, median ~1.4, timeBeginPeriod(1)).
+    static const bool spinNap = [] {
+        const char* e = getenv("CW_PUMP_NAP");
+        const bool on = e && *e == '1';
+        if (on)
+            fprintf(stderr, "[split] CW_PUMP_NAP=1 — the walk naps by spinning\n");
+        return on;
+    }();
+    if (spinNap)
+    {
+        const uint64_t end = NowNs() + uint64_t(us) * 1000u;
+        while (NowNs() < end && g_irqRequested.load(std::memory_order_acquire) ==
+                                    g_irqDelivered.load(std::memory_order_relaxed))
+            for (int i = 0; i < 16; ++i)
+                SPLIT_PAUSE();
+        return;
+    }
     g_wNapping.store(true, std::memory_order_seq_cst);
-    if (g_irqRequested.load(std::memory_order_seq_cst) ==
-        g_irqDelivered.load(std::memory_order_relaxed))
+    const auto irqDue = [] {
+        return g_irqRequested.load(std::memory_order_seq_cst) !=
+               g_irqDelivered.load(std::memory_order_relaxed);
+    };
+    const auto kicked = [] { return g_kicks.load(std::memory_order_seq_cst) != g_kicksSeen; };
+    const uint64_t napStart = NowNs();
+#if defined(_WIN32)
+    // Held for the vblank with D dry: wait for the deadline itself, by spinning, but only
+    // its last 2 ms. With no cap (a 1 ms period) that is the whole wait, about once a frame.
+    // Under a cap the period is long (6.67 ms at 75 fps), and ordinary naps, 1-2 ms each,
+    // carry the walk to within reach first. The first version spun up to 5 ms: on a laptop at
+    // its power limit that slowed every other thread, 52.7 -> 47.6 fps at the crowd under a
+    // 75 fps cap (one run a side). Four spins in a row without the walk getting past the wait
+    // mean the release is not the vblank's, and the ordinary nap takes over until it moves.
+    constexpr int64_t kSpinNs = 2000000;
+    static uint32_t heldRow = 0;
+    const bool heldForGuest = g_heldVa && !g_heldPos;
+    const bool inReach = vblankInNs <= kSpinNs;
+    heldRow = !heldForGuest ? 0 : inReach ? heldRow + 1 : heldRow;
+    if (WakeArm() == 1 && heldForGuest && inReach && heldRow <= 4 &&
+        g_dIdleSince.load(std::memory_order_acquire))
+    {
+        const uint64_t due = napStart + uint64_t(std::max<int64_t>(vblankInNs, 0));
+        while (NowNs() < due && !irqDue())
+            for (int i = 0; i < 16; ++i)
+                SPLIT_PAUSE();
+    }
+    else
+#endif
+    if (!irqDue() && !kicked())
     {
         std::unique_lock<std::mutex> lk(g_napMx);
-        g_napCv.wait_for(lk, std::chrono::microseconds(us), [] {
-            return g_irqRequested.load(std::memory_order_seq_cst) !=
-                   g_irqDelivered.load(std::memory_order_relaxed);
-        });
+        g_napCv.wait_for(lk, std::chrono::microseconds(us), [&] { return irqDue() || kicked(); });
     }
     g_wNapping.store(false, std::memory_order_seq_cst);
+    NapCensus(NowNs() - napStart, irqDue(), kicked());
+    g_heldVa = 0;
+    g_heldPos = 0;
+    if (WakeArm())
+    {
+        // Read BEFORE the caller reads the write pointer: a kick after this line leaves the
+        // counts unequal and the next nap returns at once, so none can be slept through.
+        const uint64_t k = g_kicks.load(std::memory_order_seq_cst);
+        static uint64_t naps = 0, byKick = 0, byIrq = 0;
+        ++naps;
+        byKick += k != g_kicksSeen;
+        byIrq += irqDue();
+        g_kicksSeen = k;
+        if ((naps & 0xFFFF) == 0)
+            fprintf(stderr, "[split] kick-wake: %llu naps, %llu ended by a kick, %llu by an "
+                            "interrupt, the rest by the clock; %llu kicks, %llu found the walk "
+                            "napping\n",
+                    (unsigned long long)naps, (unsigned long long)byKick,
+                    (unsigned long long)byIrq, (unsigned long long)k,
+                    (unsigned long long)g_kickWakes.load(std::memory_order_relaxed));
+    }
+}
+
+void NoteKick()
+{
+    if (!g_on || !WakeArm())
+        return;
+    // seq_cst on both sides (Nap stores g_wNapping, then reads g_kicks): either W sees this
+    // kick before it sleeps or we see W napping. The lock closes the gap between W's check
+    // and its sleep.
+    g_kicks.fetch_add(1, std::memory_order_seq_cst);
+    if (!g_wNapping.load(std::memory_order_seq_cst))
+        return;
+    g_kickWakes.fetch_add(1, std::memory_order_relaxed);
+    { std::lock_guard<std::mutex> lk(g_napMx); }
+    g_napCv.notify_one();
 }
 
 void ServiceInterrupts()
@@ -604,6 +868,8 @@ Pm4VsPaletteWrites TakePalette()
     return w;
 }
 
+uint32_t PendingPaletteExtent() { return std::max(g_palCover, g_palPartial); }
+
 uint32_t PaletteHighWater() { return g_palHigh; }
 
 double WalkCpuSeconds()
@@ -615,6 +881,28 @@ double WalkCpuSeconds()
     if (clock_gettime(g_wClock, &ts) != 0)
         return -1.0;
     return double(ts.tv_sec) + double(ts.tv_nsec) * 1e-9;
+#elif defined(_WIN32)
+    // Kernel + user time in 100 ns units. Windows charges it at the scheduler's clock
+    // tick, which main.cpp's timeBeginPeriod(1) makes 1 ms: coarse per frame, fine over
+    // the [fps] line's 5 s window.
+    if (!g_on || !g_haveWClock)
+        return -1.0;
+    FILETIME c, e, k, u;
+    if (!GetThreadTimes(g_wThread, &c, &e, &k, &u))
+        return -1.0;
+    const uint64_t kt = (uint64_t(k.dwHighDateTime) << 32) | k.dwLowDateTime;
+    const uint64_t ut = (uint64_t(u.dwHighDateTime) << 32) | u.dwLowDateTime;
+    return double(kt + ut) * 1e-7;
+#elif defined(__APPLE__)
+    if (!g_on || !g_haveWClock)
+        return -1.0;
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(g_wMachThread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info),
+                    &count) != KERN_SUCCESS)
+        return -1.0;
+    return double(info.user_time.seconds + info.system_time.seconds)
+         + 1e-6 * double(info.user_time.microseconds + info.system_time.microseconds);
 #else
     return -1.0;
 #endif
@@ -637,6 +925,12 @@ bool PendingStoreValue(uint32_t va, uint32_t* value)
     return false;
 }
 
+void ClearHeld()
+{
+    g_heldVa = 0;
+    g_heldPos = 0;
+}
+
 void NoteWaitSatisfiedByPending() { ++g_stats.waitsByPending; }
 
 void NoteWaitUnmet(uint32_t va)
@@ -644,6 +938,8 @@ void NoteWaitUnmet(uint32_t va)
     if (!g_on)
         return;
     ++g_stats.waitsUnmet;
+    g_heldVa = va;
+    g_heldPos = 0;
     for (uint32_t i = 0; i < 4; ++i)
     {
         if (g_stats.waitVa[i] == va || g_stats.waitVa[i] == 0)
@@ -657,7 +953,10 @@ void NoteWaitUnmet(uint32_t va)
         if (g_storeTrack[i].va == va)
         {
             if (g_storeTrack[i].pos > g_tail.load(std::memory_order_acquire))
+            {
                 ++g_stats.waitsOnOurStore;
+                g_heldPos = g_storeTrack[i].pos;
+            }
             return;
         }
 }

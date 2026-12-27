@@ -44,6 +44,7 @@
 // frequency) follow Xenia and the public Xbox 360 kernel docs. Where a value came
 // off our own ground truth the A1 line is quoted in the comment.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -55,6 +56,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #if !defined(_WIN32)
 #include <pthread.h>
@@ -75,6 +77,7 @@
 #include "../gpu/vk_renderer.h" // the exit paths save the pipeline cache (part 99)
 #include "../host/log_file.h"  // the exit paths drain the log file's tee (part 105)
 #include "../host/settings.h"
+#include "../host/settings_menu.h"
 #include "../host/window.h"   // XamInputGetState's device (phase 3)
 #include "content.h"          // the save-data layer: enumerators and their message
 #include "guestcall.h"
@@ -597,7 +600,10 @@ static void RtlEnterCriticalSection_x(XRTL_CRITICAL_SECTION* cs)
     // remembered number from a binary that no longer exists.
     static const bool noBackoff = getenv("CW_CS_NO_BACKOFF") != nullptr;
 
-    auto reportedAt = std::chrono::steady_clock::now();
+    // Read only for the trace: in Case Zero this runs ~2,200 times a frame and the clock
+    // was ~1% of the Main Thread, for a report that is off.
+    auto reportedAt = csTrace ? std::chrono::steady_clock::now()
+                              : std::chrono::steady_clock::time_point{};
     // Take the sequence number from the increment itself, not from a later load. The
     // first version of this counter reported from inside the `attempt != 0` branch and
     // tested a re-read total against `% 100000`, so a report needed a CONTENDED
@@ -2976,25 +2982,37 @@ static uint32_t XexLoadImage_x(const char* name, uint32_t flags, uint32_t minVer
     return STATUS_NOT_FOUND;
 }
 
-// One stub body serves every minted thunk; the ordinal is recovered from the entry
-// address so the log names what the guest actually called.
-static void MintedExportStub(PPCContext& ctx, uint8_t* base)
+// Each mint slot gets its OWN stub, so the stub knows its ordinal from the slot it was
+// bound to. It used to be one stub for every slot that read `ctx.ctr` for the address
+// the guest branched to. With XenonRecomp's ctr_as_local the caller's ctr is a C++
+// local and `ctx.ctr` is whatever was last stored there, so the log named the wrong
+// ordinal (tools/find_local_register_hazards.py, the runtime census beside it).
+constexpr uint32_t kMintStubs = 64;
+static std::array<std::atomic<uint32_t>, kMintStubs> g_mintSlotOrdinal{};
+
+static void MintedExportCalled(uint32_t slot, PPCContext& ctx)
 {
-    (void)base;
-    uint32_t ordinal = 0;
-    {
-        std::lock_guard lk(g_mintedMutex);
-        // ctr still holds the address the guest branched to.
-        auto it = g_mintedOrdinals.find(ctx.ctr.u32);
-        if (it != g_mintedOrdinals.end())
-            ordinal = it->second;
-    }
+    const uint32_t ordinal = g_mintSlotOrdinal[slot].load(std::memory_order_relaxed);
     static std::atomic<int> n{ 0 };
     if (n.fetch_add(1) < 32)
         KLOG("xam export ordinal 0x%X called (lr=%08X) — unimplemented, returning failure\n",
              ordinal, uint32_t(ctx.lr));
     ctx.r3.u64 = STATUS_NOT_IMPLEMENTED;
 }
+
+template<uint32_t Slot>
+static void MintedExportStub(PPCContext& ctx, uint8_t* base)
+{
+    (void)base;
+    MintedExportCalled(Slot, ctx);
+}
+
+template<uint32_t... Slots>
+static constexpr std::array<PPCFunc*, sizeof...(Slots)> MakeMintStubs(std::integer_sequence<uint32_t, Slots...>)
+{
+    return { &MintedExportStub<Slots>... };
+}
+static constexpr auto kMintStubTable = MakeMintStubs(std::make_integer_sequence<uint32_t, kMintStubs>{});
 
 static uint32_t XexGetProcedureAddress_x(uint32_t module, uint32_t ordinal, be<uint32_t>* out)
 {
@@ -3040,7 +3058,17 @@ static uint32_t XexGetProcedureAddress_x(uint32_t module, uint32_t ordinal, be<u
             addr = a;
     if (!addr)
     {
-        addr = g_mintBase + static_cast<uint32_t>(g_mintedOrdinals.size()) * 4;
+        const uint32_t slot = static_cast<uint32_t>(g_mintedOrdinals.size());
+        addr = g_mintBase + slot * 4;
+        if (slot >= kMintStubs)
+        {
+            KLOG("XexGetProcedureAddress: all %u mint stubs are bound — ordinal 0x%X "
+                 "refused (raise kMintStubs)\n",
+                 kMintStubs, ordinal);
+            if (out)
+                *out = 0;
+            return STATUS_NOT_FOUND;
+        }
         if (!g_mintBase || addr >= g_mintEnd)
         {
             KLOG("XexGetProcedureAddress: out of mint slots at %08X (region %08X..%08X)\n",
@@ -3068,7 +3096,8 @@ static uint32_t XexGetProcedureAddress_x(uint32_t module, uint32_t ordinal, be<u
         PPCFunc* impl = ContentMintedExportForOrdinal(ordinal);
         // Refuses (loudly) if the address is outside the dispatch table's range,
         // which is the failure Asura's Wrath hit silently.
-        if (!g_memory.InsertFunction(addr, impl ? impl : MintedExportStub))
+        g_mintSlotOrdinal[slot].store(ordinal, std::memory_order_relaxed);
+        if (!g_memory.InsertFunction(addr, impl ? impl : kMintStubTable[slot]))
         {
             if (out)
                 *out = 0;
@@ -5472,16 +5501,58 @@ PPC_FUNC(__imp__XamInputGetState)
             // fields the guest just received are zeroed so the hub underneath
             // does not also navigate. packetNumber stays — a frozen packet
             // number reads as a disconnected pad to some titles.
-            if (Settings_OverlayVisible())
+            const bool panelUp = Settings_OverlayVisible();
+            // And what is still held when it closes stays hidden until let go. Keys
+            // count: Esc and Enter reach the pad state too, once the panel is down.
+            static SettingsMenu::HeldOver heldOver;
+            const uint32_t hidden =
+                heldOver.Update(buttons | NativeKbm_PanelButtons(), panelUp);
+            // The left stick steers the panel as it does the launcher. Followed while the
+            // panel is down too, so that a stick already pushed over when it opens is old
+            // news like any button. Up is positive here (gotcha 102).
+            static std::atomic<uint32_t> stick{ 0 };
+            const auto& gp =
+                reinterpret_cast<const GuestInputState*>(base + padState)->gamepad;
+            using namespace SettingsMenu;
+            uint32_t dirs = StickDirections(stick.load(std::memory_order_relaxed),
+                                            int16_t(gp.thumbLX), kLeft, kRight);
+            dirs = StickDirections(dirs, int16_t(gp.thumbLY), kDown, kUp);
+            stick.store(dirs, std::memory_order_relaxed);
+            // Apart from the buttons: the D-pad has the same bits.
+            static SettingsMenu::HeldOver stickHeldOver;
+            const uint32_t hiddenDirs = stickHeldOver.Update(dirs, panelUp);
+            if (panelUp)
+            {
+                buttons |= dirs;
                 memset(base + padState + 4, 0, 12);
+            }
+            else
+            {
+                if (buttons & hidden)
+                {
+                    const uint32_t shown = buttons & ~hidden;
+                    base[padState + 4] = uint8_t(shown >> 8);
+                    base[padState + 5] = uint8_t(shown);
+                }
+                if (hiddenDirs & (kLeft | kRight))
+                    memset(base + padState + 8, 0, 2);       // thumbLX
+                if (hiddenDirs & (kUp | kDown))
+                    memset(base + padState + 10, 0, 2);      // thumbLY
+            }
         }
         // Part 92 round 3: the guest Visuals screen is driven by these BUTTON
         // bits, which the reduced native merge no longer produces from keys —
         // OR in the keyboard equivalents for the PUMP ONLY (the guest pad
         // state is untouched, so nothing reaches the game twice).
+        // ONLY USER 0 PUMPS. The title polls every user, and the pump's edge detection keeps
+        // ONE previous-buttons word: the other users arrived with 0, so every cycle cleared
+        // it and a key still held read as a NEW press on user 0's next poll. Only the 180 ms
+        // cooldown stood between a hold and a repeat (Case Zero 36af6c3).
         if (padUser == 0)
+        {
             buttons |= NativeKbm_PanelButtons();
-        PcOptions_Pump(ctx, base, buttons);
+            PcOptions_Pump(ctx, base, buttons);
+        }
     }
 
     ctx.r3.u64 = result;

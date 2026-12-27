@@ -80,9 +80,14 @@ void EnqueueDraw(const Pm4Draw& d, const Pm4ShaderBinding& vs, const Pm4ShaderBi
 void EnqueueStore(uint32_t va, uint32_t value);   // rides the log, not the op ring
 // W's nap between ticks: a plain sleep on the one-thread pump; under the split, a wait
 // an interrupt request from D cuts short.
-void Nap(int us);
+void Nap(int us, int64_t vblankInNs);   // the second: time to the next vblank W owes
+// Any guest thread, just after it moved the ring's write pointer (cpu/ring_kick.cpp):
+// under CW_PUMP_WAKE=1 this ends W's nap. A no-op otherwise.
+void NoteKick();
 void EnqueueInterrupt();
 void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height);
+// CW_PM4_TILE_ONCE: the right tile's clear, ahead of a scene drawn once (pm4.cpp).
+void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth);
 void EnqueueShaderBind(uint32_t type, uint64_t hash, const uint8_t* code, uint32_t sizeDwords);
 // Deliver the interrupts D is waiting on. Called at the top of every pump tick, between
 // packets inside the walk, and inside every wait for queue space.
@@ -108,26 +113,39 @@ const DrawCtx* CurrentDraw();
 // since the renderer last took them — the same semantic Pm4_TakeVsPaletteWrites has on
 // the one-thread pump, where the take runs only on dynamic-VS draws.
 Pm4VsPaletteWrites TakePalette();
+// The highest palette register written since the last take, without taking (0 = none).
+uint32_t PendingPaletteExtent();
 uint32_t PaletteHighWater();
 
 // Instruments: W's CPU clock (seconds; -1 when not split) for the [fps] line, and the
 // queue's own counters for the stats block.
 double WalkCpuSeconds();
+// Two halves, one per WRITING thread, each on cache lines of its own: both threads bump
+// their counters several times a draw, and until 2026-12-23 the two sets shared lines.
 struct Stats
 {
-    uint64_t ops, draws, stores, storesQueued, interrupts, swaps, logDwords, runs, runsMerged;
+    // W, the walk
+    alignas(128) uint64_t ops;
+    uint64_t storesQueued, logDwords, runs, runsMerged;
     uint64_t wSpaceWaits;    // W stalled for queue space (must be ~0 at any load)
-    uint64_t dEmptyWaits;    // D found the queue empty and parked
-    uint64_t dIrqWaitNs;     // D's time waiting for W to deliver an interrupt
     uint64_t irqDelivered;
-    uint64_t dIdleNs;        // D with nothing to do (spinning or parked)
-    uint64_t waitsUnmet;     // W: WAIT_REG_MEM evaluations that failed...
+    uint64_t waitsUnmet;     // WAIT_REG_MEM evaluations that failed...
     uint64_t waitsOnOurStore;// ...of which the word is one D has a store pending to
     uint64_t waitsByPending; // ...and of THOSE, the ones the pending value satisfies (run-ahead)
-    uint64_t dIdleByKindNs[5];  // idle after: other, draw, store, irq, swap
-    uint32_t waitVa[4];         // the first four polled words seen unmet, and how often
+    uint32_t waitVa[4];      // the first four polled words seen unmet, and how often
     uint64_t waitVaCount[4];
+    // D, the renderer thread
+    alignas(128) uint64_t draws;
+    uint64_t stores, interrupts, swaps;
+    uint64_t dEmptyWaits;    // D found the queue empty and parked
+    uint64_t dIrqWaitNs;     // D's time waiting for W to deliver an interrupt
+    uint64_t dIdleNs;        // D with nothing to do (spinning or parked)
+    uint64_t tailPublishes;  // g_tail release stores (deferred after draws; see Consume)
+    uint64_t dIdleByKindNs[5];  // idle after: other, draw, store, irq, swap
 };
 Stats GetStats();
+
+// W, before each walk: forget what the last one was held at (Nap reads it).
+void ClearHeld();
 
 } // namespace split

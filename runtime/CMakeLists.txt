@@ -335,6 +335,7 @@ add_executable(cw_runtime
     cpu/guest_thread.cpp
     cpu/crash_report.cpp
     cpu/thread_budget.cpp            # one thread budget for the whole runtime (imported from Case Zero part 55)
+    cpu/thread_counters.cpp          # CW_THREAD_COUNTERS: instructions, clock and core type per thread
     cpu/pc_options_cw.cpp            # the Visuals panel's guest-side half (Case Zero part 60, default path only)
     cpu/fe_probe.cpp                 # frontend cFEMeter widget probe (findings 35-39)
     cpu/gap_probe.cpp                # counts calls into the 7 functions with untranslated instructions
@@ -347,11 +348,18 @@ add_executable(cw_runtime
     cpu/native_kbm.cpp               # part 92 (Case Zero): native KB/M via the title's own input layer
     cpu/camera_fov.cpp               # Case Zero parts 62/108 (imported part 11): the game-side fov substitution — the ultrawide/16:10 CULLING fix; addresses re-derived here
     cpu/fence_wait.cpp               # Case Zero part 107 (imported part 11): the Draw Thread fence wait parked on a futex — addresses re-derived here
+    cpu/local_register_tripwires.cpp # reports a call to a function the register options assume is never reached
     cpu/rumble_guest.cpp             # Case Zero part 108 (imported part 11): the rumble tick at 30 Hz (CW_RUMBLE_TICK_HZ) + the probe (CW_RUMBLE_TRACE) — addresses re-derived here
     cpu/havok_threads.cpp            # Case Zero part 118 (imported part 12): the Havok worker count (CW_HAVOK_WORKERS) — addresses re-derived here
+    cpu/ring_kick.cpp                # the guest's ring kick ends the walk's nap (CW_PUMP_WAKE); address re-derived here
+    cpu/audio_ask.cpp                # a question to the audio thread is read at once (CW_AUDIO_ASK_FAST=0); addresses re-derived here
+    cpu/heap_watch.cpp               # names the title heap that runs out; CW_HEAP_WATCH=1 measures them all; addresses re-derived here
+    cpu/refresh_rate_sync.cpp        # the game's cached refresh rate follows a live cap change (CW_NO_REFRESH_SYNC=1); address re-derived here
+    cpu/storage_device_button.cpp    # the console's storage device prompts stay hidden (CW_STORAGE_DEVICE_BUTTON=1 shows them)
     cpu/leaderboard_flush.cpp        # Case Zero 8f23fb6 (imported 2026-09-17): the PP board flush timer 360 s -> 2 s (CW_LEADERBOARD_FLUSH_S) + its trace — five addresses and both struct offsets re-derived here (board 0, not 1)
     cpu/shader_pool.cpp              # 2026-10-12 (DR2 modding toolkit, phase 15): the shader constant set pool grown for mods (CW_NO_SHADER_POOL_GROWTH) — Case Zero's module, addresses re-derived here
-    cpu/zombie_heap.cpp              # 2026-10-13 (DR2 modding toolkit, phase 15): the Zombie heap +16 MiB from the SW Texture heap (CW_NO_ZOMBIE_HEAP_GROWTH) — Case Zero's module, addresses re-derived here
+    cpu/zombie_heap.cpp              # mods: the Zombie heap grown from the SW Texture heap (CW_ZOMBIE_HEAP_GROWTH_MB=16; off by default)
+    cpu/stream_heap.cpp              # the Streaming world heap +8 MiB, from the same heap (CW_STREAM_HEAP_GROWTH_MB=0); address derived here
     cpu/zombie_variant_names.cpp     # Case Zero 78632f1: classify misplaced zombie body-variant digits; function re-derived here
     cpu/crowd_lod.cpp                # Case Zero 5cb3781 (imported 2026-10-14): ZOMBIE DETAIL — the crowd LOD scale, default 2.0 — the option accessor re-derived here
     cpu/world_lod.cpp                # Case Zero f161cd7 (imported 2026-10-14): WORLD DETAIL — static-geometry LOD distance scale, default 2.0 — the two accessors re-derived here
@@ -378,6 +386,9 @@ add_executable(cw_runtime
     gpu/vd.cpp
     gpu/pm4.cpp
     gpu/pump_split.cpp               # Case Zero part 117 (imported part 12): the PM4 pump on two cores (CW_PUMP_SPLIT)
+    host/refresh_caps.cpp            # frame caps the screen can show (Case Zero #23)
+    host/display_refresh.cpp         # the exact refresh period, from the OS (Windows)
+    gpu/present_pacing.cpp           # present pacing arithmetic, whole and fractional cadence (Case Zero #22, #50)
     # gpu/parallel_record.cpp — part 7's per-range secondaries + deferred replay, PARKED
     # (part 8): superseded by Case Zero's part-89 recorder ("resolve serial, record
     # parallel"), which subsumes the deferred-replay win and adds worker recording that
@@ -389,15 +400,24 @@ add_executable(cw_runtime
     "${XENOS_ROOT}/XenosRecomp/shader_recompiler.cpp"   # XenosRecomp's own translator
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/file_picker.cpp             # the launcher's Browse: the system's open-file window (macOS: file_picker_mac.mm)
+    host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
     gpu/d3d_draw_stub.cpp
+    host/pacing_graph.cpp            # the F6 performance panel: the frame pacing graph, CW_PACING_LOG...
+    host/perf_stats.cpp              # ...and the CPU, GPU, memory and heat under it (Case Zero #37)
     host/settings.cpp                # the Visuals panel's persistent store (imported from Case Zero part 60)
+    host/settings_menu.cpp           # the rows the launcher and the in-game panel share
+    host/settings_menu_draw.cpp      # where they are drawn and clicked
+    host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
     host/ui_strings.cpp              # the launcher's and settings panel's strings in the subtitle language (Case Zero 8c43c27, imported 2026-09-17)
     host/window.cpp                  # phase 3; compiles to stubs without CW_HAVE_SDL
     host/png_icon.cpp                # the window icon from the player's own X_IMAGEID_GAME.PNG
     host/log_file.cpp                # part 105: stderr tee'd to cw_runtime.log beside the root
-    host/bug_report.cpp              # F8/F9: a capture for the XenonLive launcher's Issues tab
+    host/memory_log.cpp              # the [mem] line: where memory goes over a long session
+    host/bug_report.cpp              # F8/F9: a bug report's files, in a folder
+    host/project_version.cpp         # the name and version, from the VERSION file
     thirdparty/miniz/miniz.c         # public domain; the PNG writer the bug report uses
     kernel/import_stubs.cpp          # generated by tools/gen_import_stubs.py
     thirdparty/o1heap/o1heap.c
@@ -599,6 +619,20 @@ target_include_directories(cw_runtime PRIVATE
 
 target_link_libraries(cw_runtime PRIVATE ppc_image cw_runtime_pgo_iface)
 
+# The performance panel's HEAT reading (host/perf_stats.cpp) is an Objective-C call.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/device_heat_apple.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework Foundation")
+endif()
+
+# The open-file window on macOS. Objective-C++ because AppKit has no C API.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm host/app_icon_mac.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework AppKit")
+endif()
+
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.
 # They live in kernelbase.dll and are NOT exported by kernel32.lib — the import
@@ -612,7 +646,10 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization)
+    # ole32    — COM, for the open-file window (host/file_picker.cpp) and the sound outputs
+    #            (audio/audio_route_win.cpp).
+    target_sources(cw_runtime PRIVATE audio/audio_route_win.cpp)
+    target_link_libraries(cw_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
     # multiply-high and divide lower to __int128), and clang-cl does NOT link its own
@@ -738,6 +775,53 @@ if(CW_SPLIT_DEBUG)
                 $<TARGET_FILE:cw_runtime>
         COMMENT "Splitting debug info into cw_runtime.debug and stripping the binary")
 endif()
+
+# THE SETTINGS MENU'S CHECK (tools/settings_menu_test.cpp): the rows, their stepping and
+# defaults, held keys, an old settings file, and every string laid out on every tab in every
+# language of both menus. Needs no window and is not built by default. Exit 1 = a prediction
+# failed; `--dump DIR` writes the pictures.
+add_executable(settings_menu_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/settings_menu_test.cpp
+    host/settings_menu.cpp host/settings_menu_draw.cpp host/settings.cpp
+    host/refresh_caps.cpp host/ui_strings.cpp host/ui_font.cpp host/project_version.cpp)
+target_include_directories(settings_menu_test PRIVATE host)
+
+# THE PERFORMANCE PANEL'S CHECKS, neither needing a window: what is drawn for given readings
+# (tools/perf_panel_test.cpp) and the readings themselves (tools/perf_stats_test.cpp).
+add_executable(perf_panel_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_panel_test.cpp
+    host/pacing_graph.cpp host/ui_font.cpp)
+target_include_directories(perf_panel_test PRIVATE host)
+add_executable(perf_stats_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_stats_test.cpp host/perf_stats.cpp)
+target_include_directories(perf_stats_test PRIVATE host
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+    $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+if(APPLE)
+    target_sources(perf_stats_test PRIVATE host/device_heat_apple.mm)
+    target_link_libraries(perf_stats_test PRIVATE "-framework Foundation")
+endif()
+
+# THE CRASH REPORT'S HOST CALL STACK (tools/crash_stack_test.cpp), checked with a real fault in
+# a child process. Apple only, like that part of the report; not built by default.
+if(APPLE)
+    add_executable(crash_stack_test EXCLUDE_FROM_ALL
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tools/crash_stack_test.cpp cpu/crash_report.cpp)
+    target_include_directories(crash_stack_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+        $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(crash_stack_test PRIVATE
+        $<TARGET_PROPERTY:ppc_image,INTERFACE_COMPILE_DEFINITIONS>)
+endif()
+
+# THE INSTALL'S CHECK (tools/package_install_test.cpp): which file is the game, what an
+# interrupted copy leaves, and a whole and a cut package through the real unpack. Makes its
+# own packages, so it needs no game data. Exit 1 = a prediction failed.
+add_executable(package_install_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_install_test.cpp
+    host/package_install.cpp host/stfs_extract.cpp host/host_paths.cpp)
+target_include_directories(package_install_test PRIVATE host)
+
 # miniz (thirdparty/miniz, public domain): only the deflate + PNG-writing half is wanted.
 # The zlib-compatible names are switched off so they cannot collide with the zlib the
 # static libcurl of the release legs carries; the archive and stdio halves are dead
@@ -747,28 +831,80 @@ set_source_files_properties(thirdparty/miniz/miniz.c PROPERTIES COMPILE_OPTIONS 
 target_compile_definitions(cw_runtime PRIVATE MINIZ_NO_ARCHIVE_APIS MINIZ_NO_ARCHIVE_WRITING_APIS
     MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 
-# THE GAME VERSION a bug report carries (capture.json's game_version, system.txt): the
-# tag at HEAD (`v1.1.0`), or the nearest tag plus the distance and the short hash for a
-# build between tags, "-dirty" when the tree has uncommitted changes. "dev" when git
-# cannot answer (a tarball, a container without git). Configure-time, so a release
-# configured at its tag says the tag and nothing else.
-# The release scripts compute this ONCE and pass -DCW_GAME_VERSION to BOTH configures
-# (release and the matched RelWithDebInfo), because `git describe --dirty` is evaluated
-# at configure time: if the tree changes between the two configures — editing the release
-# notes while the build runs will do it — one bakes "v1.1.0" and the other
-# "v1.1.0-dirty", the only .text difference in the binary, and the identity gate fails
-# for a reason that has nothing to do with code generation. Found exactly that way.
+# THE VERSION (host/project_version.h). The number is the VERSION file's, which the packaging
+# scripts read as well. The build string is `git describe`: the tag at HEAD, or the nearest
+# tag plus the distance and the short hash for a build between tags, "-dirty" when the tree
+# has uncommitted changes. Both are read at CONFIGURE time: configure a release after its
+# tag exists. Changing VERSION re-configures by itself.
+# tools/release_build_oldbase.sh computes the build string ONCE and passes -DCW_GAME_VERSION
+# to BOTH its configures (release and the matched RelWithDebInfo). If the tree changed
+# between the two, one would say "v1.1.0" and the other "v1.1.0-dirty", and the check that
+# compares their code would fail for a reason that has nothing to do with the code.
+include("${CMAKE_CURRENT_SOURCE_DIR}/project_version.cmake")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
 find_package(Git QUIET)
-if(NOT DEFINED CW_GAME_VERSION OR CW_GAME_VERSION STREQUAL "")
-set(CW_GAME_VERSION "dev")
-if(GIT_FOUND)
-    execute_process(COMMAND ${GIT_EXECUTABLE} describe --tags --always --dirty
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        OUTPUT_VARIABLE _cw_ver OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _cw_rc)
-    if(_cw_rc EQUAL 0 AND NOT "${_cw_ver}" STREQUAL "")
-        set(CW_GAME_VERSION "${_cw_ver}")
+set(CW_PROJECT_BUILD "${CW_GAME_VERSION}")
+if("${CW_PROJECT_BUILD}" STREQUAL "")
+    set(CW_PROJECT_BUILD "v${CW_PROJECT_VERSION}-nogit")
+    if(GIT_FOUND)
+        execute_process(COMMAND ${GIT_EXECUTABLE} describe --tags --always --dirty
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE _cw_ver OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _cw_rc)
+        if(_cw_rc EQUAL 0 AND NOT "${_cw_ver}" STREQUAL "")
+            set(CW_PROJECT_BUILD "${_cw_ver}")
+        endif()
     endif()
 endif()
-endif()
-message(STATUS "Game version for bug reports: ${CW_GAME_VERSION}")
-set_source_files_properties(host/bug_report.cpp PROPERTIES COMPILE_DEFINITIONS "CW_GAME_VERSION=\"${CW_GAME_VERSION}\"")
+message(STATUS "Case West Recomp Forward ${CW_PROJECT_VERSION} (${CW_PROJECT_BUILD})")
+set_source_files_properties(host/project_version.cpp PROPERTIES COMPILE_DEFINITIONS
+    "CW_PROJECT_VERSION=\"${CW_PROJECT_VERSION}\";CW_PROJECT_BUILD=\"${CW_PROJECT_BUILD}\"")
+
+# THE PRESENT-PACING SCHEDULER'S CHECK (tools/present_pacing_test.cpp): the cadence
+# predictions for whole and fractional refresh ratios against a simulated FIFO display.
+# Pure arithmetic, so it builds in seconds and needs nothing the runtime needs. Run
+# `present_pacing_test` from the build tree; exit 1 = a prediction failed.
+add_executable(present_pacing_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/present_pacing_test.cpp
+    gpu/present_pacing.cpp)
+target_include_directories(present_pacing_test PRIVATE gpu)
+
+# THE REFRESH-AWARE CAPS' CHECK (tools/refresh_caps_test.cpp): the rung lists, the snap
+# and the menu stepping. Exit 1 = a prediction failed.
+add_executable(refresh_caps_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/refresh_caps_test.cpp
+    host/refresh_caps.cpp)
+target_include_directories(refresh_caps_test PRIVATE host)
+
+# THE TEXTURE MEMORY BLOCKS' FREE LISTS (tools/image_blocks_test.cpp): overlap, double free,
+# alignment, merging, and when an empty block is given back. Exit 1 = a check failed.
+add_executable(image_blocks_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/image_blocks_test.cpp)
+
+# THE SOUND OUTPUT'S CHECK (tools/audio_route_test.cpp): which output is used on Windows when a
+# game controller is the default one. The choice only, not the Windows calls. Exit 1 = failed.
+add_executable(audio_route_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/audio_route_test.cpp)
+target_include_directories(audio_route_test PRIVATE audio)
+
+# THE FASTER ANSWER FROM THE AUDIO THREAD (tools/audio_ask_test.cpp), against a model of the
+# title's loop and wait. Run it also with CW_AUDIO_ASK_FAST=0. Exit 1 = a check failed.
+add_executable(audio_ask_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/audio_ask_test.cpp cpu/audio_ask.cpp)
+target_include_directories(audio_ask_test PRIVATE cpu
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+    $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+
+# THE HEAP LOG (tools/heap_watch_test.cpp), against invented heaps. Run it also with
+# CW_HEAP_WATCH=1. Exit 1 = a check failed.
+add_executable(heap_watch_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/heap_watch_test.cpp cpu/heap_watch.cpp)
+target_include_directories(heap_watch_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
+    $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
+
+# THE VULKAN BRING-UP'S DECISIONS (tools/vk_bringup_test.cpp): going on without a validation
+# layer that is not installed, and which device is used. Needs a Vulkan driver, no window.
+add_executable(vk_bringup_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/vk_bringup_test.cpp)
+target_include_directories(vk_bringup_test PRIVATE gpu)
+target_link_libraries(vk_bringup_test PRIVATE Vulkan::Vulkan)

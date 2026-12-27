@@ -63,6 +63,11 @@ struct Pm4ShaderBinding;
 void VkRenderer_DrawQueued(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                            const Pm4ShaderBinding& vs, const Pm4ShaderBinding& ps);
 
+// CW_PM4_TILE_ONCE (pm4.cpp): clear columns 640..1280 before a tiled scene that will be
+// drawn once. `control` is the RB_COPY_CONTROL whose clear bits would have done it (8 =
+// colour, 9 = depth), with that copy's RB_COLOR_CLEAR and RB_DEPTH_CLEAR.
+void VkRenderer_ClearRightTile(uint32_t control, uint32_t color, uint32_t depth);
+
 // The XE_SWAP packet: submit the frame, read the resolved surface back and publish it
 // to the window. Called from the same walk, at the swap's own position in the stream.
 void VkRenderer_OnSwap(uint8_t* base, uint32_t frontBuffer, uint32_t width,
@@ -105,6 +110,11 @@ void VkRenderer_RequestRenderScale(uint32_t scale);
 // as the scale form applies. Callable from any thread.
 void VkRenderer_RequestInternalRes(uint32_t w, uint32_t h);
 
+// The internal resolution this run renders at, or is about to at the next frame boundary.
+// 0x0 before the renderer has decided one: asking never decides it. The settings menu
+// compares its row against this, so a row cannot claim a size that is not running.
+void VkRenderer_RunningInternalRes(uint32_t* w, uint32_t* h);
+
 // RT stage 2 (part 64): true when the device was created with ray query (probe
 // passed and CW_VK_RT did not veto). The settings panel's RT SHADOWS row consults
 // it to show UNSUPPORTED and refuse to move — a row that pretends is the gamma
@@ -123,6 +133,10 @@ float VkRenderer_WideFovFactor();
 // The EDRAM sample count this run is rendering with (1/2/4; 0 before init) — part
 // 108's panel row compares the persisted setting against it.
 int VkRenderer_MsaaSamples();
+// The refresh period the presentation engine reports for the swapchain's display, in
+// ns (VK_EXT_present_timing / VK_GOOGLE_display_timing, read by present pacing); 0 when
+// neither extension is up or nothing has been read yet. Any thread.
+uint64_t VkRenderer_PresentRefreshNs();
 
 // ===================================================================================
 // Phase C (the D3D pivot): the SAME renderer driven from the API line

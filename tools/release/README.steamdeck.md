@@ -1,4 +1,9 @@
-# Dead Rising 2: Case West — native PC recompilation (Steam Deck build)
+# Case West Recomp Forward (Steam Deck build)
+
+**Case West Recomp Forward** continues
+[wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp),
+which ended at v1.1.2. `CHANGELOG.md` says what has changed since. An `alpha` version is for
+testing and may have bugs that v1.1.2 does not.
 
 This is a native port of the Xbox 360 XBLA title *Dead Rising 2: Case West*
 (Capcom / Blue Castle Games, 2010), produced by static recompilation. It is not an
@@ -10,37 +15,37 @@ run turns it into everything else it needs.
 
 ## What is different about this build
 
-This v1.1.2 build has three Deck-specific changes (the same three Case Zero's Steam
-Deck build made):
+It is the Linux build with three changes, all of them for the Deck (the same three as in
+Case Zero's Steam Deck build):
 
 * **No launcher.** The desktop build opens a small settings/install window first. On
-  SteamOS that window is where Case Zero's reported crash happened, so this build skips it and
-  goes straight to the game. Everything the launcher offered — resolution, display
+  SteamOS that window is where a crash reported in Case Zero happened, so this build skips it
+  and goes straight to the game. Everything the launcher offered — resolution, display
   mode, shadows, FOV, language — is in the in-game settings menu instead.
-* **Starts at 1280x800**, the Deck's panel on every model, instead of the desktop
-  build's 1280x720. This is the **default for your first launch, not a lock**: open the
-  in-game settings menu (Help & Options -> Visuals) and pick any resolution the Deck
-  supports — 1920x1080 and the rest are all there — and your choice is remembered from
-  then on. Everything else in that menu (shadows, MSAA, FOV, frame cap, display mode)
-  works normally too.
+* **Starts at 1280x800**, the Deck's panel on every model, borderless — instead of
+  the desktop build's 1280x720 windowed. This is a **default, not a pin**: it applies
+  when there is no settings file yet (the first run), and from then on the RESOLUTION
+  and DISPLAY MODE rows in the in-game settings menu are yours — drop below native for
+  frame rate, or pick 1920x1080 when the Deck is docked to a 1080p screen (the row
+  lists the modes of the display the game is on).
 
+  If you carried a settings file over from a PC install and the game comes up at your
+  monitor's resolution, set it once in the settings menu; or set `CW_VK_RES=1280x800`
+  in `cw_defaults.env` to pin it again (the startup log then says
+  `internal resolution 1280x800 from CW_VK_RES (env wins over ...)`).
 * **It uses SteamOS's own C++ runtime** instead of carrying its own copy. The bundled
   copy is older than the one Mesa expects and could be reaching the AMD graphics driver
   ahead of it — a suspected cause of the crash, and the reason this build does not
   bundle it. This is safe on SteamOS specifically, whose copy is newer than ours.
 
-**v1.1.2 is the original maintainer's official final build.** Active development has
-stopped, but community forks, improvements, and pull requests are encouraged. If this
-build behaves differently from the desktop one, sharing what you observe may help
-future contributors.
+If this build works and the desktop one does not, please say so — it tells us which of
+the three mattered, and the fix goes into the next release for everyone.
 
-## Online and co-op on the Deck
+## Online and co-op
 
-The game goes online — gamertag, achievements, friends, two-player co-op — only when
-it is started by the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher),
-which is a separate program (not the small settings window this build removes).
-Started from Steam or a terminal as described below, it is the offline default
-profile: the full single-player game, nothing online. Saves are per profile, under
+There are no plans to implement online functionality in this project. Play it as the
+single-player game. For online co-op, use wivi514's original v1.1.2 through the
+[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher). Saves are under
 `~/.local/share/Dead Rising 2 Case West/`.
 
 ## Requirements
@@ -48,8 +53,7 @@ profile: the full single-player game, nothing online. Saves are per profile, und
 * A Steam Deck (LCD or OLED) on SteamOS 3.x, or any x86-64 Linux with a working
   **Vulkan** driver and a reasonably current distribution.
 * Your own copy of the **Dead Rising 2: Case West** XBLA package (title ID `58410B00`).
-  It is the ~1.2 GB file your Xbox 360 downloaded; on the console's storage it lives at
-  `Content/0000000000000000/58410B00/000D0000/<a long hash, no file extension>`.
+  It is one file of about 1.2 GB with no extension.
 * A controller (the Deck's own counts) or keyboard and mouse. Both are first-class, and
   on-screen prompts switch between key and button art depending on which you touched
   last.
@@ -79,7 +83,7 @@ prepare shaders, and it is easier to watch in a terminal.
 Once it runs in Desktop Mode: right-click `cw_runtime` -> *Add to Steam*, then switch
 to Game Mode and launch it from your library. Steam Input will treat it as a controller
 game. Do not set a launch resolution or a Steam per-game scaling option — this build
-already renders at the Deck's native 1280x800 and pins it.
+starts at the Deck's native 1280x800, and the in-game settings menu is where to change it.
 
 ## If it still crashes
 
@@ -113,13 +117,18 @@ All of these are environment variables — run e.g. `CW_FPS_CAP=30 ./cw_runtime`
 Defaults for a shipped build come from `cw_defaults.env` next to the executable (a
 plain text file you can edit); anything you set in the environment overrides it.
 
+**Mods that add zombie types** can crash the game unless you set `CW_ZOMBIE_HEAP_GROWTH_MB=16`,
+which gives them more memory. Add it as a line in `cw_defaults.env`.
+
 **Wrong-looking or missing graphics** — try these one at a time, and if one fixes it,
 please report that along with your GPU and driver:
 
 | variable | what it bisects |
 |---|---|
-| `CW_VK_NO_BIND_BATCH=1` | turns off batched vertex-buffer binding |
-| `CW_VK_NO_DEVICE_PFN=1` | turns off the direct driver-function table |
+| `CW_VK_MSAA=1` | turns anti-aliasing off (2x is the default) |
+| `CW_VK_NO_PAR_RECORD=1` | records GPU commands on one thread instead of several |
+| `CW_VK_NO_DEFERRED_CLEAR=1` | turns off deferred scoped clears |
+| `CW_PM4_TILE_ONCE=0` | draws the scene in two halves, as the console does |
 | `CW_VK_VALIDATION=1` | runs the Vulkan validation layer and prints what it finds |
 
 **Stutter in the first minutes of a session** is mostly shader/pipeline warm-up and
@@ -138,6 +147,14 @@ reporting an issue.
 steps run again — your saves are unaffected, they live in the saved-games location
 above. Deleting THAT folder removes your saves and settings; the game never does this
 itself.
+
+**Reporting a bug from inside the game: press F9.** The game saves a report: the picture on
+screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU, GPU, driver,
+settings). The last `[bugreport]` line of `cw_runtime.log` says which folder it is in. Open an
+issue at <https://github.com/pmarcus93/CaseWestRecompForward/issues>, say what
+happened, and attach those files. Nothing is sent by itself. F8 does the same with several
+frames in a row, for something that moves. The oldest reports are deleted past 256 MB, and
+`CW_BUG_REPORTS=0` turns the keys off.
 
 **A log of everything** is written to `cw_runtime.log` next to the game folder's
 `assets/`, and the previous run's log
@@ -158,9 +175,9 @@ window", "slow" — rather than "didn't work"; the log usually says the rest.
 * `tools/extract_stfs.py` — a reference unpacker; the runtime normally unpacks your
   package itself, this is for doing it by hand (`python3 tools/extract_stfs.py -h`).
 * `cw_defaults.env` — default settings applied when not set in your environment.
-  In this build it sets `CW_LAUNCHER=0` (no launcher) and `CW_VK_RES=1280x800` (the
-  resolution pin). Set the first back to `1` for the launcher; delete the second to let
-  the in-game resolution row work again.
+  In this build it sets `CW_LAUNCHER=0` (no launcher). Set it back to `1` for the
+  launcher. Add `CW_VK_RES=WxH` to pin the internal resolution (the in-game row then
+  does nothing while the line is there).
 
 The Vulkan loader is deliberately *not* bundled — your GPU driver supplies it.
 

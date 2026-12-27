@@ -3,16 +3,18 @@
 #include "first_run.h"
 
 #include "host_paths.h"
+#include "package_install.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 
 namespace
 {
 namespace fs = std::filesystem;
 
-// A shipped STFS container is 825 MB. The threshold is 1 MB, not 800: the point is to
+// A shipped STFS container is 1.2 GB. The threshold is 1 MB, not 1,000: the point is to
 // tell a real package from the PUT_YOUR_GAME_HERE.txt marker and from a partially
 // copied file, and a tighter bound would refuse a legitimately different SKU. The
 // magic word is checked too, so a player who dropped in the wrong file gets told that
@@ -31,13 +33,13 @@ bool BigFileMagic(const fs::path& p, std::string* magicOut)
     std::error_code ec;
     if (!fs::is_regular_file(p, ec) || fs::file_size(p, ec) < kMinPackageBytes)
         return false;
-    char magic[5] = {};
-    FILE* f = std::fopen(p.string().c_str(), "rb");
-    if (!f)
+    // Half a copy, from an install that was stopped (host/package_install.h).
+    if (p.extension() == PackageInstall::kPartSuffix)
         return false;
-    const size_t n = std::fread(magic, 1, 4, f);
-    std::fclose(f);
-    if (n != 4)
+    // Opened by path: path::string() throws on Windows for a name the ANSI code page
+    // cannot hold, and this file's name is the player's.
+    char magic[5] = {};
+    if (!std::ifstream(p, std::ios::binary).read(magic, 4))
         return false;
     if (magicOut)
         *magicOut = magic;
@@ -51,36 +53,10 @@ bool IsXContentMagic(const std::string& m)
     return m == "LIVE" || m == "CON " || m == "PIRS";
 }
 
-// The title id in an XContent header: the execution-info block at 0x354, title
-// id at +12 — 0x360, the offset stfs_extract.cpp prints from. 0 when unreadable.
-uint32_t PackageTitleId(const fs::path& p)
-{
-    FILE* f = std::fopen(p.string().c_str(), "rb");
-    if (!f)
-        return 0;
-    uint8_t b[4] = {};
-    uint32_t id = 0;
-    if (std::fseek(f, 0x354 + 12, SEEK_SET) == 0 && std::fread(b, 1, 4, f) == 4)
-        id = (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3];
-    std::fclose(f);
-    return id;
-}
-
-// This title's. A player who keeps both Dead Rising 2 XBLA titles has two
-// packages, and the first-run flow once extracted Case Zero's into this
-// port's game directory because the finder took the first XContent file it
-// met — and then failed, several minutes later, on a missing shader bank
-// named for the other game. The wrong package is skipped by its title id.
-constexpr uint32_t kThisTitleId = 0x58410B00;
-
-// The package lives at assets/package/<titleid>/<contenttype>/<hash>, so this walks
-// rather than globs one level.
-//
-// `requireMagic` is the difference between the two questions this file asks. The CHECK
-// asks "is there a package" and must say no to a .wav. The MESSAGE asks "is there
-// anything big in there at all", so that a player who dropped in the wrong file is
-// told about that file by name instead of being told the directory is empty.
-bool FindPackage(fs::path* out, std::string* magicOut, bool requireMagic)
+// The first big file in there, whatever it is: for the message, so that a player who put
+// in the wrong file is told about that file by name instead of being told the folder is
+// empty. Whether there is a PACKAGE is FoundPackage's question.
+bool FindBigFile(fs::path* out, std::string* magicOut)
 {
     std::error_code ec;
     const fs::path root = HostPaths::Package();
@@ -92,26 +68,11 @@ bool FindPackage(fs::path* out, std::string* magicOut, bool requireMagic)
     {
         if (ec)
             break;
-        std::string magic;
-        if (!BigFileMagic(it->path(), &magic))
-            continue;
-        if (requireMagic && !IsXContentMagic(magic))
-            continue;
-        if (requireMagic && IsXContentMagic(magic))
+        if (BigFileMagic(it->path(), magicOut))
         {
-            const uint32_t id = PackageTitleId(it->path());
-            if (id != 0 && id != kThisTitleId)
-            {
-                fprintf(stderr, "[first-run] skipping %s: title %08X is not this game\n",
-                        it->path().string().c_str(), id);
-                continue;
-            }
-        }
-        if (out)
             *out = it->path();
-        if (magicOut)
-            *magicOut = magic;
-        return true;
+            return true;
+        }
     }
     return false;
 }
@@ -137,7 +98,15 @@ namespace FirstRun
 {
 bool FoundPackage(std::filesystem::path* out)
 {
-    return FindPackage(out, nullptr, /*requireMagic=*/true);
+    // The launcher's own test (host/package_install.h): this title's ID and the content
+    // type of a game. A player who keeps both Dead Rising 2 XBLA titles has two packages,
+    // and the first run once unpacked Case Zero's into this port's game directory.
+    fs::path found;
+    if (PackageInstall::Find(HostPaths::Package(), found) != PackageInstall::Problem::None)
+        return false;
+    if (out)
+        *out = found;
+    return true;
 }
 
 Status Check(const std::string& xexPath)
@@ -145,8 +114,7 @@ Status Check(const std::string& xexPath)
     std::error_code ec;
     const bool haveGame = std::filesystem::is_regular_file(xexPath, ec);
     if (!haveGame)
-        return FindPackage(nullptr, nullptr, /*requireMagic=*/true) ? Status::NoGame
-                                                                 : Status::NoPackage;
+        return FoundPackage(nullptr) ? Status::NoGame : Status::NoPackage;
     if (!ShaderCachePopulated())
         return Status::NoShaderCache;
     return Status::Ready;
@@ -167,11 +135,11 @@ std::string Explain(Status s, const std::string& xexPath)
             "No Dead Rising 2: Case West package found.\n"
             "\n"
             "  Put your own copy of the XBLA package into:\n"
-            "      " + HostPaths::Package().string() + "/\n"
+            "      " + HostPaths::Utf8(HostPaths::Package()) + "/\n"
             "\n"
             "  It is the file your Xbox 360 downloaded, normally at\n"
-            "      Content/0000000000000000/58410A8D/000D0000/<long hash, no extension>\n"
-            "  and it is about 825 MB. Copy the whole 58410A8D folder in if that is\n"
+            "      Content/0000000000000000/58410B00/000D0000/<long hash, no extension>\n"
+            "  and it is about 1.2 GB. Copy the whole 58410B00 folder in if that is\n"
             "  easier — this looks recursively.\n"
             "\n"
             "  This build ships no game data and cannot supply it.\n";
@@ -179,41 +147,43 @@ std::string Explain(Status s, const std::string& xexPath)
         // not an XContent container gets named, with the word that disqualified it.
         std::string magic;
         std::filesystem::path found;
-        if (FindPackage(&found, &magic, /*requireMagic=*/false))
-            m += "\n  There IS a large file there, but it is not an Xbox 360 content\n"
-                 "  package — it begins \"" + magic + "\" where a package begins LIVE,\n"
-                 "  CON or PIRS:\n      " + found.string() + "\n";
+        if (FindBigFile(&found, &magic))
+            m += (IsXContentMagic(magic)
+                      ? "\n  There IS an Xbox 360 package there, but it is another game's, or\n"
+                        "  an update for this one:\n      "
+                      : "\n  There IS a large file there, but it is not an Xbox 360 content\n"
+                        "  package — it begins \"" + magic + "\" where a package begins LIVE,\n"
+                        "  CON or PIRS:\n      ") + HostPaths::Utf8(found) + "\n";
         return m;
     }
 
     case Status::NoGame:
     {
         std::filesystem::path pkg;
-        std::string magic;
-        FindPackage(&pkg, &magic, /*requireMagic=*/true);
+        FoundPackage(&pkg);
         return "The package is there but has not been unpacked yet.\n"
                "\n"
-               "  Missing: " + xexPath + "\n"
-               "  Package: " + pkg.string() + "\n"
+               "  Missing: " + HostPaths::Utf8(xexPath) + "\n"
+               "  Package: " + HostPaths::Utf8(pkg) + "\n"
                "\n"
-               "  Unpack it (825 MB in, 832 MB out, about 30 seconds):\n"
-               "      python3 " + (HostPaths::Tools() / "extract_stfs.py").string() +
-               " \\\n          \"" + pkg.string() + "\" -o " +
-               HostPaths::Game().string() + "\n";
+               "  Unpack it (1.2 GB in, 1.2 GB out):\n"
+               "      python3 " + HostPaths::Utf8(HostPaths::Tools() / "extract_stfs.py") +
+               " \\\n          \"" + HostPaths::Utf8(pkg) + "\" -o " +
+               HostPaths::Utf8(HostPaths::Game()) + "\n";
     }
 
     case Status::NoShaderCache:
         return "No translated shader cache.\n"
                "\n"
-               "  Missing: " + HostPaths::ShaderCache().string() + "\n"
+               "  Missing: " + HostPaths::Utf8(HostPaths::ShaderCache()) + "\n"
                "\n"
                "  Without it the renderer starts, declines every draw whose shader it\n"
                "  cannot find, and presents a black screen — which is why this refuses\n"
                "  to start rather than letting you discover it that way.\n"
                "\n"
                "  Build it:\n"
-               "      " + (HostPaths::Tools() / "build_shader_spv.sh").string() +
-               " <ucode dir> " + HostPaths::ShaderCache().string() + "\n"
+               "      " + HostPaths::Utf8(HostPaths::Tools() / "build_shader_spv.sh") +
+               " <ucode dir> " + HostPaths::Utf8(HostPaths::ShaderCache()) + "\n"
                "\n"
                "  Or run without the renderer (CW_VKDRAW unset), which needs no cache.\n";
     }
