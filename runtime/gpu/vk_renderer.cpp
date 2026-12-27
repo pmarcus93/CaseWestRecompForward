@@ -8699,7 +8699,6 @@ bool CreateDevice()
     // CW_VK_VALIDATION=1 turns on the validation layer. Off by default because it is
     // very slow at ~2,000 draws a frame, and on when a picture is wrong: this project
     // has twice had a "renderer bug" that was an API misuse the layer names in one line.
-    const char* layers[] = { "VK_LAYER_KHRONOS_validation" };
     // VK_EXT_debug_utils goes with it, and it is the difference between a validation
     // message that says `VkImage 0x2f7a8c0000000117` and one that says
     // `snapshot 1439B000 1280x720`. Part 25 installed the layer and got five defects;
@@ -8732,10 +8731,8 @@ bool CreateDevice()
         R->wantSwapchain = false;
     }
     // VK_KHR_get_surface_capabilities2, where the loader has it: the only way to ask a
-    // surface whether it supports VK_EXT_present_timing (Pace_ChooseBackend). Inserted
-    // FIRST for the reason the portability extension below is: the validation fallbacks
-    // pop_back() what they added. Without it the present-timing backend stands down and
-    // says so; nothing else uses it.
+    // surface whether it supports VK_EXT_present_timing (Pace_ChooseBackend). Without it
+    // the present-timing backend stands down and says so; nothing else uses it.
     if (R->wantSwapchain)
     {
         uint32_t n = 0;
@@ -8754,68 +8751,25 @@ bool CreateDevice()
 #if defined(__APPLE__)
     // MoltenVK is a PORTABILITY driver: the loader hides it from vkEnumeratePhysicalDevices
     // unless the instance opts in, and the failure is "no Vulkan device", not a named
-    // extension. Inserted FIRST because the validation fallbacks below pop_back() the
-    // extensions they added and must not pop this one.
+    // extension.
     instExts.insert(instExts.begin(), VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
 #endif
-    VkValidationFeatureEnableEXT syncFeat[] = {
-        VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-    };
-    VkValidationFeaturesEXT vfeat{ VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT };
-    if (wantValidation)
-    {
-        ici.enabledLayerCount = 1;
-        ici.ppEnabledLayerNames = layers;
-        instExts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-        fprintf(stderr, "[vk] validation layer requested\n");
-        if (wantSyncValidation)
-        {
-            instExts.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
-            vfeat.enabledValidationFeatureCount = 1;
-            vfeat.pEnabledValidationFeatures = syncFeat;
-            vfeat.pNext = ici.pNext;
-            ici.pNext = &vfeat;
-            fprintf(stderr, "[vk] SYNCHRONIZATION validation requested — this is the gate "
-                            "for the narrowed barrier masks; CW_VK_BARRIER_POISON=1 is "
-                            "the positive control that proves it can fail\n");
-        }
-    }
     ici.enabledExtensionCount = uint32_t(instExts.size());
     ici.ppEnabledExtensionNames = instExts.empty() ? nullptr : instExts.data();
-    VkResult ir = vkCreateInstance(&ici, nullptr, &R->instance);
-    if (ir == VK_ERROR_EXTENSION_NOT_PRESENT && wantValidation)
+    ValidationRequest validation; // `ici` points into it, for the retries below too
+    VkResult ir;
+    if (wantValidation)
     {
-        // The naming extension is a convenience, not the instrument. Losing it must not
-        // cost the layer — the same rule as the retry below, one level in.
-        fprintf(stderr, "[vk] VK_EXT_debug_utils is absent — validation messages will "
-                        "name raw handles rather than our objects\n");
-        // Drop ONLY the naming extension. Setting the count to 0 here would also drop
-        // the surface extensions and leave CW_VK_SWAPCHAIN asking for a swapchain on an
-        // instance that cannot make a surface — a configuration failing for a reason
-        // nobody would connect to a validation flag.
-        instExts.pop_back();
-        ici.enabledExtensionCount = uint32_t(instExts.size());
-        ici.ppEnabledExtensionNames = instExts.empty() ? nullptr : instExts.data();
-        ir = vkCreateInstance(&ici, nullptr, &R->instance);
+        fprintf(stderr, "[vk] validation layer requested%s\n",
+                wantSyncValidation ? ", with its SYNCHRONIZATION checks — this is the gate for "
+                                     "the narrowed barrier masks; CW_VK_BARRIER_POISON=1 is "
+                                     "the positive control that proves it can fail" : "");
+        ir = CreateInstanceWithValidation(vkCreateInstance, ici, instExts, wantSyncValidation,
+                                          validation, &R->instance);
     }
-    if (ir == VK_ERROR_LAYER_NOT_PRESENT && wantValidation)
-    {
-        if (!instExts.empty() && instExts.back() == std::string(VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
-            instExts.pop_back();
-        ici.enabledExtensionCount = uint32_t(instExts.size());
-        ici.ppEnabledExtensionNames = instExts.empty() ? nullptr : instExts.data();
-        // Asking for an absent layer must not cost the renderer. It did: the instance
-        // failed, Init returned false, and the run had no renderer at all — while the
-        // log said "validation layer requested", which reads as though it was ON. An
-        // instrument that silently disables the thing it instruments is worse than no
-        // instrument (gotcha 7), so this retries and says exactly what happened.
-        fprintf(stderr,
-                "[vk] VK_LAYER_KHRONOS_validation is NOT INSTALLED — continuing "
-                "WITHOUT it (Fedora: sudo dnf install vulkan-validation-layers)\n");
-        ici.enabledLayerCount = 0;
+    else
         ir = vkCreateInstance(&ici, nullptr, &R->instance);
-    }
     uint32_t count = 0;
     VkResult er = VK_SUCCESS;
     if (ir == VK_SUCCESS)

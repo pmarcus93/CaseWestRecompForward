@@ -871,3 +871,10 @@ target_include_directories(refresh_caps_test PRIVATE host)
 # alignment, merging, and when an empty block is given back. Exit 1 = a check failed.
 add_executable(image_blocks_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/image_blocks_test.cpp)
+
+# THE VULKAN BRING-UP'S DECISIONS (tools/vk_bringup_test.cpp): going on without a validation
+# layer that is not installed, and which device is used. Needs a Vulkan driver, no window.
+add_executable(vk_bringup_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/vk_bringup_test.cpp)
+target_include_directories(vk_bringup_test PRIVATE gpu)
+target_link_libraries(vk_bringup_test PRIVATE Vulkan::Vulkan)
