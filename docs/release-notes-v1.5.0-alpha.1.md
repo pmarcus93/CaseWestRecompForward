@@ -20,10 +20,11 @@ v1.1.2, so the text says to install the game again.
 ## What is new since v1.1.2
 
 - **The freeze on Apple Silicon Macs is fixed.** In a crowded test level, v1.1.2 froze or crashed in 9 of 15 runs, and this version in none of 10.
-- **Smoother play:** even frame times with VSync and a frame cap, shorter hitches, and less work for your processor and graphics chip.
+- **Smoother play:** even frame times with VSync and a frame cap, and shorter hitches. In a zombie fight, the game's two main threads need about 15% less processor time (measured on an M4 Pro).
 - **Better use of memory:** textures from places you have left no longer pile up, and the game has more room to load its world. This could prevent crashes and slowdowns in long sessions.
 - **One settings menu**, the same in the launcher and in the game, for mouse, keyboard or controller.
 - **PlayStation and Nintendo buttons** in the menus and the game's prompts.
+- **PlayStation controllers should vibrate over Bluetooth**, not only over USB. Nobody has tried this yet, so tell us if it works.
 - **A sharp picture on Macs**, in the launcher and in the game.
 - **Texture fixes**, for objects that showed another object's picture.
 - **A performance panel.** Press F6 to see it.
@@ -64,6 +65,8 @@ This version uses the same saves and settings. Before you start, copy this folde
 - Linux and Steam Deck: `~/.local/share/Dead Rising 2 Case West`
 
 Install the game again from your package, as above.
+
+**On a Mac, you now need macOS 15 or later.** v1.1.2 worked on macOS 13.
 
 **If you use a mod that adds zombie types**, the game can crash unless you set `CW_ZOMBIE_HEAP_GROWTH_MB=16`. On Linux and the Steam Deck, add it as a line in `cw_defaults.env`, next to `cw_runtime`; with the AppImage, set it in the terminal you start the game from. On a Mac, start the game from Terminal, in the game folder, with this line:
 
