@@ -131,6 +131,34 @@ option(CW_SPLIT_DEBUG
        ${CW_SPLIT_DEBUG_DEFAULT})
 
 file(GLOB PPC_SOURCES CONFIGURE_DEPENDS "${PPC_DIR}/*.cpp")
+
+# CW_PPC_PLAIN: compile a copy of the recompiled TUs in which only the accesses a loop may be
+# waiting on are `volatile` (tools/plain_guest_access.py says why that is enough). The copy
+# lives in the build directory. On for Windows, where Case Zero measured it; off elsewhere
+# (docs/imported-fixes.md §57). -DCW_PPC_PLAIN=OFF is the control.
+if(WIN32)
+    set(CW_PPC_PLAIN_DEFAULT ON)
+else()
+    set(CW_PPC_PLAIN_DEFAULT OFF)
+endif()
+option(CW_PPC_PLAIN "Drop volatile from guest accesses that no loop waits on" ${CW_PPC_PLAIN_DEFAULT})
+set(PPC_TU_DIR "${PPC_DIR}")
+if(CW_PPC_PLAIN)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(PPC_TU_DIR "${CMAKE_CURRENT_BINARY_DIR}/ppc-plain")
+    set(plain_tool "${CMAKE_CURRENT_SOURCE_DIR}/../tools/plain_guest_access.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${plain_tool}" "${PPC_DIR}" "${PPC_TU_DIR}"
+        RESULT_VARIABLE plain_result OUTPUT_VARIABLE plain_says OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT plain_result EQUAL 0)
+        message(FATAL_ERROR "tools/plain_guest_access.py failed (-DCW_PPC_PLAIN=OFF builds without it)")
+    endif()
+    message(STATUS "CW_PPC_PLAIN: ${plain_says}")
+    # A regenerated ppc/ or a changed tool must reach the copy: both re-run this configure.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PPC_SOURCES} "${plain_tool}")
+    list(FILTER PPC_SOURCES EXCLUDE REGEX "/ppc_recomp\\.[^/]*$")
+    file(GLOB plain_sources "${PPC_TU_DIR}/ppc_recomp.*.cpp")
+    list(APPEND PPC_SOURCES ${plain_sources})
+endif()
 list(LENGTH PPC_SOURCES PPC_TU_COUNT)
 message(STATUS "Recompiled image: ${PPC_TU_COUNT} translation units")
 
@@ -251,12 +279,12 @@ endif()
 # basenames:  cmake .. -DCW_DEBUG_TUS="ppc_recomp.148.cpp"
 set(CW_DEBUG_TUS "" CACHE STRING "Recompiled TU basenames to build at -O0")
 foreach(tu IN LISTS CW_DEBUG_TUS)
-    if(EXISTS "${PPC_DIR}/${tu}")
+    if(EXISTS "${PPC_TU_DIR}/${tu}")
         message(STATUS "CW_DEBUG_TUS: ${tu} at -O0 -fno-inline")
-        set_source_files_properties("${PPC_DIR}/${tu}" PROPERTIES COMPILE_OPTIONS
+        set_source_files_properties("${PPC_TU_DIR}/${tu}" PROPERTIES COMPILE_OPTIONS
             "-include;${CMAKE_CURRENT_SOURCE_DIR}/cpu/timebase.h;-O0;-fno-inline")
     else()
-        message(WARNING "CW_DEBUG_TUS: no such TU ${PPC_DIR}/${tu}")
+        message(WARNING "CW_DEBUG_TUS: no such TU ${PPC_TU_DIR}/${tu}")
     endif()
 endforeach()
 

@@ -179,8 +179,7 @@ cmake --build runtime/build
 ./runtime/build/cw_runtime --smoke
 ```
 
-- [Windows](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/master/docs/windows-build-setup.md):
-  the toolchain, in the Case Zero port's documentation.
+- [Windows](docs/windows-build.md): the toolchain and the build. Not yet run for this version.
 - [docs/backport-case-zero-forward.md](docs/backport-case-zero-forward.md): what is planned for this
   version, and what is left out.
 - [docs/gotchas.md](docs/gotchas.md): where to start if you are porting a *different* Xbox 360 game
