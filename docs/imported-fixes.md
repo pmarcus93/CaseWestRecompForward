@@ -3190,3 +3190,25 @@ cores with most of it cached. On a clean Ubuntu 22.04 each file finds its librar
 
 **Owed:** a picture, sound and controllers on real Linux and on a Steam Deck. The AppImage as shipped has not been
 started: Docker on a Mac cannot, so its check runs a copy with three marker bytes cleared.
+
+## §58: The memory line without a window, and two long checks (found here), 2026-12-28
+
+| | |
+|---|---|
+| **Change** | The `[mem]` line is written every 10 seconds on SDL's dummy display too. It was only written after a swapchain present |
+| **Files** | `DoSwapImpl` in `runtime/gpu/vk_renderer.cpp` |
+| **To use it** | `SDL_VIDEODRIVER=dummy CW_LAUNCHER=0`. Scripted buttons and F9 pictures work there. `CW_NO_WINDOW=1` takes no buttons |
+
+**Checks without a window,** M4 Pro, 30 fps cap, MSAA off, no sound:
+
+| check | result |
+|---|---|
+| Three crowd levels, twice each, through the main menu, 595 s | 0 guest faults, 0 missing shaders. Process memory peaked at 3,505 MB on the first visits and stayed under 3,370 MB on the second |
+| Load a save, save to an empty slot in a restroom, load that slot in a new process | the slot shows the new time (04:10 PM), and the game continues in the restroom |
+
+**Not covered:** the texture store reached 344 MB, so nothing was evicted from it. Pacing on a real display and
+fullscreen need a window.
+
+"PLAY ONLINE" at the right of the screen in a debug jump is the default text of the mission list
+(`IDS_BACKEND_ONLINE` in `hud_missions.txt`). It showed in levels opened by a jump. With a save loaded, the
+case name was in its place.
