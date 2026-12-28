@@ -6,7 +6,7 @@
 # functions, 156 MB of generated C++) can never exist here. What this workflow
 # proves is exactly and only:
 #
-#   * the ~30 HOST sources under runtime/ compile and link on Linux and Windows,
+#   * the ~30 HOST sources under runtime/ compile and link on Linux, Windows and macOS,
 #     against upstream XenonRecomp/XenosRecomp plus this repo's vendored local
 #     patches (tools/ci/*.patch — regenerate with tools/ci/regen_patches.sh);
 #   * `cw_runtime --smoke` passes against a STUB image (tools/gen_stub_ppc.py):
@@ -17,9 +17,8 @@
 # and gated on the dev machines (tools/release_package_linux.sh + the clean-
 # container gate; tools/release_package_windows.ps1), where the game exists.
 #
-# macOS is ABSENT on purpose: milestone C (the macOS port) has not started, the
-# tree is not expected to compile there, and a permanently red job teaches people
-# to ignore the whole workflow. Add a macos-14 job when C lands.
+# The game's own code is replaced by a stub, so the macOS job says the same about the
+# Mac: the host sources compile, link and pass --smoke there.
 name: build
 
 on:
@@ -27,43 +26,26 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the one before it.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # The upstream commits the vendored patches apply onto (their merge-bases with
   # our local checkouts). tools/ci/regen_patches.sh prints fresh values; a stale
   # pin fails loudly at the `git apply` step, which names that script.
   XENON_BASE: ddd128bcca99fe8bfbb99bea583c972351fa6ace
   XENOS_BASE: 990d03b28a27b50277ee5d8d942e1c5f873869d1
+  # libxlive, the online library runtime/CMakeLists.txt requires. Its repository was private
+  # and needed a deploy key; it is public now. Pinned, so a change there cannot break us.
+  XLIVE_COMMIT: 134d49b96f42a85323134a9af436dddfa987a7ea
 
 jobs:
-  # libxlive lives in a PRIVATE sibling repo (wivi514/XenonLive) and
-  # runtime/CMakeLists.txt requires it, so both build jobs need the read-only
-  # deploy key in secrets.XLIVE_DEPLOY_KEY. A pull request from a FORK is given
-  # no secrets at all, so there the checkout is unreachable and the builds
-  # cannot run. They SKIP rather than fail: a permanently red job on every
-  # outside contribution teaches people to ignore the whole workflow, which is
-  # the same reason macOS is absent above.
-  #
-  # This job exists only because `secrets` is not a context you may read from a
-  # job-level `if:` — it has to be turned into an output first.
-  gate:
-    runs-on: ubuntu-latest
-    outputs:
-      have_xlive: ${{ steps.check.outputs.have_xlive }}
-    steps:
-      - id: check
-        env:
-          XLIVE_DEPLOY_KEY: ${{ secrets.XLIVE_DEPLOY_KEY }}
-        run: |
-          if [ -n "$XLIVE_DEPLOY_KEY" ]; then
-            echo "have_xlive=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "have_xlive=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No XLIVE_DEPLOY_KEY (fork PR?) — skipping the build jobs."
-          fi
-
   linux:
-    needs: gate
-    if: needs.gate.outputs.have_xlive == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -92,26 +74,11 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build ../XenonRecomp/build --target XenonUtils fmt xxhash
 
-
-      # libxlive, from the PRIVATE sibling repo, over a READ-ONLY deploy key.
-      # It is not optional: kernel/xlive_glue.cpp and the four other xlive_*.cpp
-      # translation units are unconditionally in the build, so without this the
-      # runtime's configure step dies at the FATAL_ERROR in runtime/CMakeLists.txt
-      # that names this checkout. Depth 1 — no history is needed to compile it.
-      - name: clone XenonLive (private; read-only deploy key)
+      - name: clone XenonLive at its pinned commit
         shell: bash
-        env:
-          XLIVE_DEPLOY_KEY: ${{ secrets.XLIVE_DEPLOY_KEY }}
         run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$XLIVE_DEPLOY_KEY" > ~/.ssh/xlive_ci
-          chmod 600 ~/.ssh/xlive_ci
-          ssh-keyscan -t ed25519,rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
-          # IdentitiesOnly: the runner's agent may already hold other keys, and a
-          # deploy key that is offered SECOND is a "repository not found" that
-          # reads exactly like a permissions problem.
-          GIT_SSH_COMMAND="ssh -i ~/.ssh/xlive_ci -o IdentitiesOnly=yes" \
-            git clone --depth 1 git@github.com:wivi514/XenonLive.git ../XenonLive
+          git clone https://github.com/wivi514/XenonLive ../XenonLive
+          git -C ../XenonLive checkout $XLIVE_COMMIT
 
       - name: generate the stub image
         run: python3 tools/gen_stub_ppc.py --out ../stub-ppc --xenon ../XenonRecomp
@@ -129,9 +96,54 @@ jobs:
       - name: smoke against the stub image
         run: runtime/build/cw_runtime --smoke
 
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install build dependencies
+        run: brew install ninja sdl2 ffmpeg vulkan-headers vulkan-loader molten-vk
+
+      - name: clone recompilers at pinned bases and apply local patches
+        run: |
+          git clone --recursive https://github.com/hedge-dev/XenonRecomp ../XenonRecomp
+          git -C ../XenonRecomp checkout $XENON_BASE
+          git -C ../XenonRecomp submodule update --init --recursive
+          git -C ../XenonRecomp apply "$PWD/tools/ci/xenonrecomp-local.patch"
+          git clone https://github.com/hedge-dev/XenosRecomp ../XenosRecomp
+          git -C ../XenosRecomp checkout $XENOS_BASE
+          git -C ../XenosRecomp submodule update --init thirdparty/dxc-bin
+          git -C ../XenosRecomp apply "$PWD/tools/ci/xenosrecomp-local.patch"
+
+      - name: build XenonUtils (the XEX loader the runtime links)
+        run: |
+          cmake -S ../XenonRecomp -B ../XenonRecomp/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build ../XenonRecomp/build --target XenonUtils fmt xxhash
+
+      - name: clone XenonLive at its pinned commit
+        shell: bash
+        run: |
+          git clone https://github.com/wivi514/XenonLive ../XenonLive
+          git -C ../XenonLive checkout $XLIVE_COMMIT
+
+      - name: generate the stub image
+        run: python3 tools/gen_stub_ppc.py --out ../stub-ppc --xenon ../XenonRecomp
+
+      - name: configure and build the runtime
+        run: |
+          cmake -S runtime -B runtime/build -G Ninja \
+            -DCW_PPC_DIR="$PWD/../stub-ppc" \
+            -DXENON_ROOT="$PWD/../XenonRecomp" \
+            -DXENON_BUILD="$PWD/../XenonRecomp/build" \
+            -DXENOS_ROOT="$PWD/../XenosRecomp" \
+            -DXLIVE_ROOT="$PWD/../XenonLive"
+          cmake --build runtime/build -j"$(sysctl -n hw.ncpu)"
+
+      - name: smoke against the stub image
+        run: runtime/build/cw_runtime --smoke
+
   windows:
-    needs: gate
-    if: needs.gate.outputs.have_xlive == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -189,26 +201,11 @@ jobs:
             -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
           cmake --build ../XenonRecomp/build --target XenonUtils fmt xxhash
 
-
-      # libxlive, from the PRIVATE sibling repo, over a READ-ONLY deploy key.
-      # It is not optional: kernel/xlive_glue.cpp and the four other xlive_*.cpp
-      # translation units are unconditionally in the build, so without this the
-      # runtime's configure step dies at the FATAL_ERROR in runtime/CMakeLists.txt
-      # that names this checkout. Depth 1 — no history is needed to compile it.
-      - name: clone XenonLive (private; read-only deploy key)
+      - name: clone XenonLive at its pinned commit
         shell: bash
-        env:
-          XLIVE_DEPLOY_KEY: ${{ secrets.XLIVE_DEPLOY_KEY }}
         run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$XLIVE_DEPLOY_KEY" > ~/.ssh/xlive_ci
-          chmod 600 ~/.ssh/xlive_ci
-          ssh-keyscan -t ed25519,rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
-          # IdentitiesOnly: the runner's agent may already hold other keys, and a
-          # deploy key that is offered SECOND is a "repository not found" that
-          # reads exactly like a permissions problem.
-          GIT_SSH_COMMAND="ssh -i ~/.ssh/xlive_ci -o IdentitiesOnly=yes" \
-            git clone --depth 1 git@github.com:wivi514/XenonLive.git ../XenonLive
+          git clone https://github.com/wivi514/XenonLive ../XenonLive
+          git -C ../XenonLive checkout $XLIVE_COMMIT
 
       - name: generate the stub image
         run: python tools/gen_stub_ppc.py --out ../stub-ppc --xenon ../XenonRecomp
