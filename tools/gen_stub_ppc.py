@@ -15,7 +15,7 @@ tree with the same four files the recompiler produces:
     ppc_config.h            the image geometry (constants of THIS XEX, restated)
     ppc_recomp_shared.h     PPC_EXTERN_FUNC declarations
     ppc_recomp.stub.cpp     a weak, empty body per referenced function, in the
-                            exact alias idiom the real TUs use — so the runtime's
+                            exact weak-wrapper idiom the real TUs use — so the runtime's
                             own strong PPC_FUNC hooks override them identically
     ppc_func_mapping.cpp    the address table, sorted, null-terminated
 
@@ -120,14 +120,14 @@ def main():
         for a in addrs:
             f.write(f"PPC_EXTERN_FUNC(sub_{a:08X});\n")
 
-    # The exact idiom of a real TU: a weak alias so any strong PPC_FUNC hook in the
-    # runtime overrides the stub the same way it overrides real recompiled code.
+    # The exact idiom of a real TU: a weak wrapper, so any strong PPC_FUNC hook in the
+    # runtime overrides the stub the same way it overrides real recompiled code. An alias
+    # attribute did this before; Apple's object format has no aliases.
     with open(os.path.join(args.out, "ppc_recomp.stub.cpp"), "w") as f:
         f.write("#include \"ppc_recomp_shared.h\"\n\n")
         for a in addrs:
-            f.write(f"__attribute__((alias(\"__imp__sub_{a:08X}\"))) "
-                    f"PPC_WEAK_FUNC(sub_{a:08X});\n"
-                    f"PPC_FUNC_IMPL(__imp__sub_{a:08X}) {{}}\n\n")
+            f.write(f"PPC_FUNC_IMPL(__imp__sub_{a:08X}) {{}}\n"
+                    f"PPC_WEAK_FUNC(sub_{a:08X}) {{ __imp__sub_{a:08X}(ctx, base); }}\n\n")
 
     with open(os.path.join(args.out, "ppc_func_mapping.cpp"), "w") as f:
         f.write("#include \"ppc_recomp_shared.h\"\n\n"
