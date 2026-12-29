@@ -667,6 +667,17 @@ if(APPLE)
     target_link_libraries(cw_runtime PRIVATE "-framework Foundation")
 endif()
 
+# MetalFX spatial upscaling (macOS only; gpu/metalfx_upscaler.h says why). Objective-C++
+# because MetalFX has no C API. The settings menu's METALFX UPSCALING row switches it
+# (CW_VK_METALFX=0/1 overrides the row), and the renderer reaches it only through
+# VK_EXT_metal_objects, so Linux and Windows builds never see it.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE gpu/metalfx_upscaler.mm)
+    target_link_libraries(cw_runtime PRIVATE
+        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+endif()
+
 # The open-file window on macOS. Objective-C++ because AppKit has no C API.
 if(APPLE)
     enable_language(OBJCXX)

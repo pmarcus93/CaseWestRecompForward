@@ -3372,6 +3372,7 @@ SettingsMenu::Machine Host_PanelMachine()
             m.sizes.emplace_back(kStandardRes[i][0], kStandardRes[i][1]);
     VkRenderer_RunningInternalRes(&m.runningW, &m.runningH);
     m.runningMsaa = VkRenderer_MsaaSamples();
+    m.metalFx = VkRenderer_MetalFxAvailable();
 #if defined(__APPLE__)
     m.metalHud = true;
 #endif
