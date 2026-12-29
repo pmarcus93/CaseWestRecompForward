@@ -40,6 +40,8 @@ The **whole single-player game**, start to finish, with the Xbox 360's own audio
 - **The freeze on Apple Silicon is fixed.** In a crowded test level, v1.1.2 froze or crashed in 9 of
   15 runs, and the fixed game in none of 10.
 - **A sharp picture** at full Retina resolution, in the launcher and in the game.
+- **MetalFX upscaling.** Pick a lower resolution and Apple's MetalFX fills the window with a sharper
+  picture than plain stretching.
 - **About half the processor time** to send a frame to the graphics chip.
 
 [CHANGELOG.md](CHANGELOG.md) has everything that is new since v1.1.2.

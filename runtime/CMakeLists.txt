@@ -667,6 +667,17 @@ if(APPLE)
     target_link_libraries(cw_runtime PRIVATE "-framework Foundation")
 endif()
 
+# MetalFX spatial upscaling (macOS only; gpu/metalfx_upscaler.h says why). Objective-C++
+# because MetalFX has no C API. The settings menu's METALFX UPSCALING row switches it
+# (CW_VK_METALFX=0/1 overrides the row), and the renderer reaches it only through
+# VK_EXT_metal_objects, so Linux and Windows builds never see it.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cw_runtime PRIVATE gpu/metalfx_upscaler.mm)
+    target_link_libraries(cw_runtime PRIVATE
+        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+endif()
+
 # The open-file window on macOS. Objective-C++ because AppKit has no C API.
 if(APPLE)
     enable_language(OBJCXX)
@@ -971,3 +982,14 @@ add_executable(vk_bringup_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/vk_bringup_test.cpp)
 target_include_directories(vk_bringup_test PRIVATE gpu)
 target_link_libraries(vk_bringup_test PRIVATE Vulkan::Vulkan)
+
+# THE METALFX SCALER'S CONTRACT (tools/metalfx_upscaler_test.mm): "true" means that the event
+# will be signalled, "false" that nothing was committed. Needs a Mac's GPU, no window.
+if(APPLE)
+    add_executable(metalfx_upscaler_test EXCLUDE_FROM_ALL
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tools/metalfx_upscaler_test.mm
+        gpu/metalfx_upscaler.mm)
+    target_include_directories(metalfx_upscaler_test PRIVATE gpu)
+    target_link_libraries(metalfx_upscaler_test PRIVATE
+        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+endif()

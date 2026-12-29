@@ -139,6 +139,10 @@ void VkRenderer_RequestFramesInFlight(int n);
 // The EDRAM sample count this run is rendering with (1/2/4; 0 before init) — part
 // 108's panel row compares the persisted setting against it.
 int VkRenderer_MsaaSamples();
+// macOS: true when MetalFX spatial upscaling came up on this device (macOS 13+, a
+// supporting GPU, MoltenVK's Metal interop). The settings menu shows its METALFX
+// UPSCALING row in game only then. False on every other platform.
+bool VkRenderer_MetalFxAvailable();
 // The refresh period the presentation engine reports for the swapchain's display, in
 // ns (VK_EXT_present_timing / VK_GOOGLE_display_timing, read by present pacing); 0 when
 // neither extension is up or nothing has been read yet. Any thread.

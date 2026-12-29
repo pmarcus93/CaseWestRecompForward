@@ -59,6 +59,13 @@ struct State
     // per-cascade shadow depth bias; 100 is the title's own. 25 everywhere, the Deck
     // included: it changes one multiply per constant copy and costs nothing.
     int shadowBiasX100 = 25;
+    // METALFX: 0 off, 1 on. On for the Mac as in Case Zero v1.6.0; it does nothing while the
+    // window is no larger than the resolution. No other platform has the row.
+#if defined(__APPLE__)
+    int metalfx = 1;
+#else
+    int metalfx = 0;
+#endif
     int mouseSens = 5;          // 1..10, the panel's MOUSE SENS row.
                                 // (mouse_cam retired 2026-09-05: the mouse camera
                                 //  is always on, so there is no longer a toggle to
@@ -81,7 +88,7 @@ struct State
     {
         return std::tie(displayMode, resW, resH, renderScale, vsync, shadowTier,
                         msaa, fpsCap, fov, aspect, rtShadows, crowdLodX10,
-                        shadowBiasX100, mouseSens, quickCamera, language, padLayout,
+                        shadowBiasX100, metalfx, mouseSens, quickCamera, language, padLayout,
                         perfPanel, perfPanelCorner, perfPanelWide, perfPanelOpacity,
                         metalHud);
     }
@@ -157,6 +164,7 @@ void SaveLocked()
             "rt_shadows=%d\n"     // 0 = OG, 1 = RT LOW (needs a ray-query device)
             "crowd_lod_x10=%d\n"  // ZOMBIE DETAIL in tenths: 5..50 step 5, 10 = 1.0
             "shadow_bias_x100=%d\n" // SHADOW BIAS in hundredths: 25..100 step 25, 100 = OG
+            "metalfx=%d\n"        // macOS: 0 off, 1 on; CW_VK_METALFX wins
             "mouse_sens=%d\n"     // 1..10
             "quick_camera=%d\n"   // 1 = the stick camera follows as quickly as at 60 fps
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
@@ -169,7 +177,7 @@ void SaveLocked()
             int(now.displayMode), now.resW, now.resH, now.renderScale,
             now.vsync ? 1 : 0, now.shadowTier, now.msaa, now.fpsCap,
             now.fov, now.aspect, now.rtShadows, now.crowdLodX10,
-            now.shadowBiasX100,
+            now.shadowBiasX100, now.metalfx,
             now.mouseSens, now.quickCamera ? 1 : 0,
             now.language, int(now.padLayout), now.perfPanel ? 1 : 0,
             int(now.perfPanelCorner), now.perfPanelWide ? 1 : 0,
@@ -246,6 +254,10 @@ void Settings_Load(const std::string& path)
             legacyScale = uint32_t(v);
         else if (!strcmp(key, "vsync"))
             g_state.vsync = v != 0;
+        else if (!strcmp(key, "metalfx") && v >= 0 && v <= 4)
+            // 2..4 were Case Zero's QUALITY / BALANCED / PERFORMANCE presets, which it
+            // removed: such a file loads as ON, at the saved resolution.
+            g_state.metalfx = v != 0;
         else if (!strcmp(key, "shadow_tier") && v >= 0 && v <= 2)
             g_state.shadowTier = int(v);
         else if (!strcmp(key, "msaa"))
@@ -603,6 +615,25 @@ void Settings_SetPerfPanelOpacity(int percent)
     SaveLocked();
 }
 
+bool Settings_MetalFx()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.metalfx != 0;
+}
+
+int Settings_MetalFxMode()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.metalfx;
+}
+
+void Settings_SetMetalFxMode(int mode)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.metalfx = mode <= 0 ? 0 : 1;
+    SaveLocked();
+}
+
 bool Settings_MetalHud()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -650,7 +681,7 @@ CzSettingsDefaults Settings_Defaults()
 {
     const State d;
     return { d.displayMode, d.resW, d.resH, d.vsync, d.shadowTier, d.msaa, d.fpsCap, d.fov,
-             d.crowdLodX10, d.shadowBiasX100, d.mouseSens, d.quickCamera, d.language,
+             d.crowdLodX10, d.shadowBiasX100, d.metalfx, d.mouseSens, d.quickCamera, d.language,
              d.padLayout, d.perfPanel, d.perfPanelCorner, d.perfPanelWide,
              d.perfPanelOpacity, d.metalHud };
 }

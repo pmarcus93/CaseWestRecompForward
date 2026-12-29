@@ -3390,3 +3390,65 @@ and `1.5.0`. `llvm-rc` compiles both, and `lld-link` puts six icon sizes and one
 
 **Not checked:** a Windows build and the packaging script. Prediction: Explorer shows the icon, and
 Properties > Details shows `1.5.0-alpha.1`. No claim that antivirus results change.
+
+## §63: MetalFX upscaling on macOS (Case Zero v1.6.0), 2026-12-29
+
+| | |
+|---|---|
+| **From** | Case Zero at v1.6.0 (`56cb188`): `9f2ef45`, `c54b43b`, `684f1ea`, `1410da0`, `a874a26`, `ec90ee7`, `e4a5993`, `6d72600`, `d1a65b8`, `6b1037a`, `dff01ad`, `f07e7e0`, `79af6ca`, `8b331f4`, `f4d5783`. Its record is in its `docs/macos-build-setup.md`, which does not exist here |
+| **Change** | A window larger than the internal resolution is filled by Apple's spatial scaler, not the bilinear blit. The frame is submitted in two parts around a Metal command buffer, in the order that a shared timeline gives. Panels are drawn after it, at the window's resolution |
+| **Setting** | METALFX UPSCALING, OFF or ON, last on the Display tab; `metalfx` in `cw_settings.txt`. On for a new setup on a Mac. A saved value wins, and Case Zero's removed presets (2 to 4) load as ON |
+| **Files** | `runtime/gpu/metalfx_upscaler.{h,mm}` (the only code that talks to Metal), `runtime/gpu/vk_renderer.cpp`, `runtime/host/{settings,settings_menu,ui_strings,window}.cpp`, `runtime/gpu/vk_bringup.h` |
+| **Controls** | `CW_VK_METALFX=0` and `=1` override the row and lock it. With `=0` nothing of it is set up, so the row is locked in the launcher and absent in the game |
+
+No guest address is involved. While it is on, a window keeps its size when a resolution is applied. While it is
+off, the window follows the resolution as before.
+
+**What differs from Case Zero.**
+- **The copy queue.** With `CW_VK_COPY_QUEUE=1` an ordinary frame waits for its texture uploads. Case Zero's split
+  frame leaves that wait out; here its first part has it.
+- **Fewer frames in flight.** The live panel can lower them, and a slot that is no longer used would keep its images
+  until the game closes. They are now freed at that moment.
+- **Validation here** replaced the instance's `pNext` and so dropped MetalFX's declaration, on validation runs only.
+  `vk_bringup_test` covers it. Case Zero chains it correctly.
+- **Failures that froze the game or came back on every frame.** The present waits for a value that Metal signals. A
+  missing command buffer, a failed frame submit or a GPU error now leads to the blit, and a failed export, queue
+  or image is not tried again on every frame.
+- **Timeline semaphores** are enabled on macOS only. On Linux and Windows they would also have switched on `CW_VK_COPY_QUEUE`,
+  which did nothing before because the feature was never enabled.
+- The row belongs to this port's settings menu. The live panel has no row for it, as in Case Zero.
+
+**Checked here** (M4 Pro, macOS 27.3, 75 Hz, 75 fps cap, no MSAA, in a window, 1280x720 into 2560x1440 unless it says otherwise).
+
+| check | result |
+|---|---|
+| `settings_menu_test`, `vk_bringup_test`, `perf_panel_test`, `perf_stats_test`, `present_pacing_test`, `refresh_caps_test`, `shown_frames_test`, `--smoke` | pass |
+| `metalfx_upscaler_test` (new): the scaler on the GPU without a game | pass; it fails when the failure path is broken on purpose |
+| the row OFF, ON, OFF in the game | each OFF frees three slots of 17.6 MB, and ON builds the scaler again |
+| 1600x900 applied | ON: the window stays 2560x1440 and the scaler is rebuilt. OFF: the window becomes 1600x900 |
+| Vulkan validation, ON against OFF | two messages more, `vkQueuePresentKHR-pWaitSemaphores-03268` and `VkPresentInfoKHR-pImageIndices-01430`. They are expected: the layer cannot see the signal that Metal gives |
+| Metal API validation, ON | no error in 933 upscaled frames |
+| the encode made to fail on every frame | 902 frames presented with the blit, no hang, no message more than OFF |
+| the scaler build made to fail | tried once, then the blit |
+| frames in flight 3, 1, 2, 3 | two slots freed at once, and the scaler still works |
+| no window | MetalFX is not set up, and the game runs |
+| a level with a crowd | 6,461 frames upscaled, no missing shader, no truncated buffer, no guest fault |
+| 45 s ON, then OFF | the game's memory stays level while ON and falls by about 70 MB at OFF (2,947 to 2,874 MB) |
+
+**Speed.** At the 75 fps cap the crowd ran at 75.0 and 75.4 fps with it ON and at 74.7 with it OFF, one to two runs a side on a
+busy Mac, so this shows only that the cap holds. The cost of the upscale was not measured. Case Zero measured none at
+1280x720 into 2144x1208: 8.18 ms a frame against 8.62 with the blit.
+
+The failures and the frames in flight were forced with temporary code that is not in the tree. The row's OFF, ON, OFF, the failed
+scaler build and the frames in flight were run before the last fixes to the failure paths, and the rest after them.
+
+**Limits.** The GPU time on F6 and in the pacing covers the frame up to the upscale. The upscale and the present are not
+in it, so with MetalFX on it reads low, and a late frame that they cause can be blamed on the screen. The profiler's
+submit time does include the wait for the next screen image, so do not compare it with MetalFX off. Case Zero has both.
+
+**The window at a start.** A windowed game still opens at the size of its resolution, and going from fullscreen to a
+window gives that size too. MetalFX then has nothing to do until the window is made larger. Case Zero does the same.
+
+**Not checked:** `CW_VK_COPY_QUEUE=1` with it (MoltenVK offers no such queue on this Mac, so that wait has never run), a GPU
+error during an upscale (the code for it has never run), the row seen in the launcher, fullscreen, MSAA, the live panel
+open while it upscales, Windows and Linux builds, and a person playing.

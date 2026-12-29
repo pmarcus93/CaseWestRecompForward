@@ -32,6 +32,13 @@ static bool Has(const VkInstanceCreateInfo* i, const char* ext)
             return true;
     return false;
 }
+static bool Chained(const void* pNext, VkStructureType type)
+{
+    for (auto* p = static_cast<const VkBaseInStructure*>(pNext); p; p = p->pNext)
+        if (p->sType == type)
+            return true;
+    return false;
+}
 static VKAPI_ATTR VkResult VKAPI_CALL FakeCreate(const VkInstanceCreateInfo* i,
                                                  const VkAllocationCallbacks*, VkInstance* out)
 {
@@ -46,7 +53,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL FakeCreate(const VkInstanceCreateInfo* i,
     // The caller's own extension must survive every retry, and the feature struct must be
     // chained exactly when its extension is asked for.
     if (!Has(i, "own_extension") ||
-        Has(i, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME) != (i->pNext != nullptr))
+        Has(i, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME) !=
+            Chained(i->pNext, VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT))
         return VK_ERROR_UNKNOWN;
     *out = reinterpret_cast<VkInstance>(uintptr_t(1));
     return VK_SUCCESS;
@@ -57,10 +65,14 @@ static void Fake(const char* what, bool layer, bool sync, bool names, bool wantS
 {
     g_hasLayer = layer, g_hasSync = sync, g_hasNames = names, g_calls = 0;
     VkInstanceCreateInfo ici{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+    // The renderer's own declaration (MetalFX's, on a Mac): validation must not drop it.
+    const VkBaseInStructure own{ VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr };
+    ici.pNext = &own;
     ValidationRequest req;
     VkInstance inst = VK_NULL_HANDLE;
     const VkResult r =
         CreateInstanceWithValidation(FakeCreate, ici, { "own_extension" }, wantSync, req, &inst);
+    Check(Chained(ici.pNext, own.sType), std::string(what) + ": the caller's own pNext structure is still there");
     Check(r == VK_SUCCESS && inst && req.layer == expLayer && req.sync == expSync &&
               req.names == expNames,
           std::string(what) + (wantSync ? ", sync wanted" : "") + ": result " +
