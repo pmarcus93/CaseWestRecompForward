@@ -1697,7 +1697,10 @@ inline bool NarrowMode()
     return uint64_t(w) * 9 < uint64_t(h) * 16;
 }
 
-// CUTSCENES ON A WIDE SURFACE ARE FRAMED AT 16:9 (Case Zero 5f954e1 and 1b1d789).
+// CUTSCENES ARE FRAMED AT 16:9 (Case Zero 5f954e1 and 1b1d789). The text below is about a
+// wide surface. At 16:10 the axes swap: the narrow patch would cut a tenth of a cutscene's
+// width, so the frame keeps its full width instead and the scene continues above and below
+// it. That half is Case West's own; Case Zero crops there. It has no bars.
 //
 // A cutscene's camera is authored for 16:9 and, unlike the roaming camera, is not widened
 // by cpu/camera_fov.cpp. The wide patch keeps the horizontal of a composite and narrows
@@ -1723,11 +1726,11 @@ bool g_cineBarsPresent = false;         // the frame being presented is cropped 
 float g_cineTraceB = 0.0f, g_cineTraceFwd[3] = {};
 uint32_t g_cineTraceN = 0;
 
-// 0 = 16:9, 1 = wide, 2 = narrow, 3 = wide showing a cutscene — the patch memo's key byte
-// and every gate below.
+// 0 = 16:9, 1 = wide, 2 = narrow, 3 = wide showing a cutscene, 4 = narrow showing one — the
+// patch memo's key byte and every gate below.
 inline uint8_t AspectPatchMode()
 {
-    return WideMode() ? (g_cineFraming ? 3 : 1) : NarrowMode() ? 2 : 0;
+    return WideMode() ? (g_cineFraming ? 3 : 1) : NarrowMode() ? (g_cineFraming ? 4 : 2) : 0;
 }
 inline bool AspectPatchActive() { return AspectPatchMode() != 0; }
 // The horizontal fov factor the wide frame carries relative to 16:9 at the same
@@ -1999,14 +2002,16 @@ inline int PatchWideProjection(uint32_t* c, bool cover = false)
         return 3;
     const float k = WideFovFactor();
     const bool narrow = k < 1.0f;
-    if (form == 2 && g_cineFraming && !narrow)
+    if (form == 2 && g_cineFraming)
     {
-        // A cutscene: divide row0 by k, whole row. See g_cineFraming.
+        // A cutscene takes the raw form's treatment, on a whole row: wide divides row0 by
+        // k, narrow multiplies row1 by k. See g_cineFraming.
+        uint32_t* at = c + (narrow ? 4 : 0);
         float r[4];
-        memcpy(r, c, sizeof r);
+        memcpy(r, at, sizeof r);
         for (float& v : r)
-            v /= k;
-        memcpy(c, r, sizeof r);
+            v = narrow ? v * k : v / k;
+        memcpy(at, r, sizeof r);
         return 4;
     }
     if (form == 1)
@@ -23213,7 +23218,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             int fovForm = 0, wideForm = 0;
             bool memoServed = false;
             const float fovNow = FovHalfRadThisFrame();
-            const uint8_t wideNow = AspectPatchMode();   // 0 / 1 wide / 2 narrow / 3 cutscene
+            const uint8_t wideNow = AspectPatchMode();
             static const bool cineTrace = EnvOn("CW_VK_CINE_FRAMING_TRACE");
             if (cineTrace)
             {
@@ -24864,8 +24869,8 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                     {
                         // The axes swapped (part 108): raw form scales oPos.y by k
                         // -> plane.y by 1/k; composite scales oPos.x by 1/k ->
-                        // plane.x by k.
-                        if (ucpForm == 1)
+                        // plane.x by k. A cutscene: both as raw.
+                        if (ucpForm == 1 || g_cineFraming)
                             p[1] /= WideFovFactor();
                         else
                             p[0] *= WideFovFactor();
@@ -29246,8 +29251,9 @@ void CineFraming_NextFrame(const uint8_t* base)
 {
     static const bool off = EnvOn("CW_VK_NO_CINE_FRAMING");
     static const bool trace = EnvOn("CW_VK_CINE_FRAMING_TRACE");
-    const CinematicState state = WideMode() || trace ? Cinematic_Read(base) : CinematicState{};
-    const bool cine = WideMode() && Cinematic_InGameExclusive(state);
+    const bool shaped = WideMode() || NarrowMode();
+    const CinematicState state = shaped || trace ? Cinematic_Read(base) : CinematicState{};
+    const bool cine = shaped && Cinematic_InGameExclusive(state);
     if (trace)
     {
         fprintf(stderr, "[cineframe] f=%llu cine-next=%d flow=%d cinematic=%08X exclusive=%d "
