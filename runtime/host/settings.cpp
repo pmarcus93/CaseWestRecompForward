@@ -254,10 +254,10 @@ void Settings_Load(const std::string& path)
             legacyScale = uint32_t(v);
         else if (!strcmp(key, "vsync"))
             g_state.vsync = v != 0;
-        else if (!strcmp(key, "metalfx"))
+        else if (!strcmp(key, "metalfx") && v >= 0 && v <= 4)
             // 2..4 were Case Zero's QUALITY / BALANCED / PERFORMANCE presets, which it
             // removed: such a file loads as ON, at the saved resolution.
-            g_state.metalfx = (v >= 1 && v <= 4) ? 1 : 0;
+            g_state.metalfx = v != 0;
         else if (!strcmp(key, "shadow_tier") && v >= 0 && v <= 2)
             g_state.shadowTier = int(v);
         else if (!strcmp(key, "msaa"))

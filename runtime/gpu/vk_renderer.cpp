@@ -5655,7 +5655,7 @@ struct Renderer
         void* sharedEvent = nullptr;
         uint64_t value = 0;           // the timeline's last signalled-or-promised value
         uint32_t inW = 0, inH = 0, outW = 0, outH = 0; // this frame's pending sizes
-        uint64_t frames = 0, fallbacks = 0;
+        std::array<uint32_t, 4> imageFailed{}; // the sizes whose images could not be created
     } mfx;
 #endif
     // PRESENT PACING (Pace_* below, runtime/gpu/present_pacing.h for the arithmetic) and
@@ -8109,7 +8109,7 @@ bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
                      VK_IMAGE_VIEW_TYPE_2D, 1, 1, VkComponentMapping{}, 1, false,
                      VK_SAMPLE_COUNT_1_BIT, false, &ex))
     {
-        delete n;
+        MetalFx_FreeImage(n);   // creation can fail after the image or its memory exists
         return false;
     }
     NameImage(*n, "MetalFX %s %ux%u", name, w, h);
@@ -8144,7 +8144,8 @@ bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
     uint32_t fw = R->swap.width, fh = R->swap.height;
     if (!stretchArm)
         Host_AspectFitRect(w, h, R->swap.width, R->swap.height, fx, fy, fw, fh);
-    if (fw <= w && fh <= h)
+    // Neither side may shrink: CW_VK_STRETCH can fill a window that is wider and lower.
+    if (fw < w || fh < h || (fw == w && fh == h))
     {
         Count("metalfx: not an upscale (window <= internal resolution), blit used");
         return false;
@@ -8154,6 +8155,12 @@ bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
     if (metalfx::FailedFor(w, h, fw, fh))
     {
         Count("metalfx: scaler failed for these sizes, blit used");
+        return false;
+    }
+    const std::array<uint32_t, 4> sizes{ w, h, fw, fh };
+    if (R->mfx.imageFailed == sizes)
+    {
+        Count("metalfx: images failed for these sizes, blit used");
         return false;
     }
     FrameSlot& fs = R->frames[R->frameSlot];
@@ -8184,6 +8191,7 @@ bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
                                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                              "output"))
     {
+        R->mfx.imageFailed = sizes;   // not again on every frame
         Count("metalfx: image creation FAILED, blit used");
         return false;
     }
@@ -8249,9 +8257,12 @@ void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &R->mfx.timeline;
     vkResetFences(R->device, 1, &fs.fence);
-    vkQueueSubmit(R->queue, 1, &si, VK_NULL_HANDLE);
+    const VkResult ra = vkQueueSubmit(R->queue, 1, &si, VK_NULL_HANDLE);
+    if (ra != VK_SUCCESS)
+        Count("metalfx: the frame's own submit FAILED");
 
-    const bool encoded =
+    // Not after a failed A: nothing would signal vA, and Metal and B would wait for ever.
+    const bool encoded = ra == VK_SUCCESS &&
         metalfx::Encode(R->mfx.mtlDevice, MetalFx_Texture(fs.mfxIn->image), R->mfx.inW,
                         R->mfx.inH, MetalFx_Texture(fs.mfxOut->image), R->mfx.sharedEvent,
                         vA, vM);
@@ -8264,7 +8275,6 @@ void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
     if (encoded)
     {
         RecordSwapchainBlit(*fs.mfxOut, R->mfx.outW, R->mfx.outH);
-        ++R->mfx.frames;
         Count("metalfx: frame upscaled");
     }
     else
@@ -8273,7 +8283,6 @@ void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
         // copy with the ordinary blit, and do not wait on the timeline. B's first barrier
         // still orders it after A, which precedes it on this queue.
         RecordSwapchainBlit(*fs.mfxIn, R->mfx.inW, R->mfx.inH);
-        ++R->mfx.fallbacks;
         Count("metalfx: encode failed, frame presented with the blit");
     }
     vkEndCommandBuffer(fs.mfxCmd);
@@ -8342,9 +8351,13 @@ static const FeatureReq kFeatureReqs[] = {
             true, "the heap's size comes from the device, not the layout"),
     CW_FEAT(V12, VkPhysicalDeviceVulkan12Features, shaderSampledImageArrayNonUniformIndexing,
             true, "a draw's texture index is a per-draw constant"),
+#if defined(__APPLE__)
+    // Only here: enabling it elsewhere would also bring CW_VK_COPY_QUEUE to life, which has
+    // never run on a device with a transfer queue.
     CW_FEAT(V12, VkPhysicalDeviceVulkan12Features, timelineSemaphore, false,
             "CW_VK_METALFX (macOS) orders the Metal upscale between two Vulkan submits "
             "with one"),
+#endif
     CW_FEAT(V13, VkPhysicalDeviceVulkan13Features, dynamicRendering, true,
             "no render-pass objects; the EDRAM target is one image"),
     CW_FEAT(Core, VkPhysicalDeviceFeatures, shaderInt64, true,

@@ -982,3 +982,14 @@ add_executable(vk_bringup_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/vk_bringup_test.cpp)
 target_include_directories(vk_bringup_test PRIVATE gpu)
 target_link_libraries(vk_bringup_test PRIVATE Vulkan::Vulkan)
+
+# THE METALFX SCALER'S CONTRACT (tools/metalfx_upscaler_test.mm): "true" means that the event
+# will be signalled, "false" that nothing was committed. Needs a Mac's GPU, no window.
+if(APPLE)
+    add_executable(metalfx_upscaler_test EXCLUDE_FROM_ALL
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tools/metalfx_upscaler_test.mm
+        gpu/metalfx_upscaler.mm)
+    target_include_directories(metalfx_upscaler_test PRIVATE gpu)
+    target_link_libraries(metalfx_upscaler_test PRIVATE
+        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+endif()

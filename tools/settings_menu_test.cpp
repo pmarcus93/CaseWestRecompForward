@@ -335,6 +335,8 @@ static void Values()
     }
     Load("metalfx=0\n");
     Check(!Settings_MetalFx(), "a saved OFF wins over the default");
+    Load("metalfx=7\n");
+    Check(Settings_MetalFx() == fresh, "a value that means nothing leaves the default");
     m.metalFx = false;
 
     // Every row, both directions, as far as it goes and one more.
@@ -868,6 +870,16 @@ static void Unsaved()
     }
     Settings_KeepUnsaved();
     Check(Saved("msaa=4") && !Settings_HasUnsaved(), "keeping them writes them");
+    // MetalFX is not on the panel, but its row must still reach the file after the panel's use.
+    Load("metalfx=1\n");
+    {
+        Settings_Unsaved unsaved;
+        Settings_SetMsaa(4);
+    }
+    Settings_SetMetalFxMode(0);
+    Check(Saved("metalfx=0"), "MetalFX turned off after the panel was used is saved");
+    Settings_DropUnsaved();
+    Check(!Settings_MetalFx(), "and it stays off when the panel's values are dropped");
     // Its sliders and lists: the same range and text as the menu's own rows.
     const Machine m;
     const Scale s = ScaleOf(Row::ZombieDetail, m);

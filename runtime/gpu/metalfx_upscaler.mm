@@ -7,6 +7,7 @@
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
 
+#include <atomic>
 #include <cstdio>
 
 namespace metalfx
@@ -22,13 +23,16 @@ uint32_t g_inW = 0, g_inH = 0, g_outW = 0, g_outH = 0;
 MTLPixelFormat g_inFmt = MTLPixelFormatInvalid, g_outFmt = MTLPixelFormatInvalid;
 uint64_t g_encodes = 0;
 bool g_failedOnce = false;
+// A failure that no size change can cure (an export, the queue): FailedFor then says so for
+// every size. Set from Metal's completion thread too.
+std::atomic<bool> g_unusable{ false };
 // THE LAST SCALER BUILD THAT FAILED, by texture sizes and formats. Without it a failure
 // that does not go away (a nil scaler, a texture missing a required usage) was retried on
 // EVERY frame — each one also paying the input copy and the split submit before falling
 // back to the blit — while FailOnce kept the log to a single line, so nothing showed it.
-// Now the same inputs fail once; a size or format change (a resize, a new resolution, a
-// preset) gets a fresh attempt. Release() deliberately does not clear it: the renderer
-// releases on every frame that does not upscale, including the frames this skips.
+// Now the same inputs fail once; a size or format change (a resize, a new resolution) gets
+// a fresh attempt. Release() deliberately does not clear it: the slots that this failure
+// takes out of use call Release(), and the failed build would start again.
 struct FailKey
 {
     uint32_t inW = 0, inH = 0, outW = 0, outH = 0;
@@ -147,6 +151,7 @@ bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outT
         id<MTLSharedEvent> ev = (__bridge id<MTLSharedEvent>)sharedEvent;
         if (!dev || !in || !out || !ev)
         {
+            g_unusable = true;
             FailOnce("a Metal object could not be exported from Vulkan");
             return false;
         }
@@ -155,9 +160,20 @@ bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outT
             g_queue = [dev newCommandQueue];
             g_queue.label = @"cw MetalFX";
         }
-        if (!g_queue || !BuildScaler(dev, in, out))
+        if (!g_queue)
+        {
+            g_unusable = true;
+            FailOnce("no Metal command queue");
+            return false;
+        }
+        if (!BuildScaler(dev, in, out))
             return false;
         id<MTLCommandBuffer> cb = [g_queue commandBuffer];
+        if (!cb)
+        {
+            FailOnce("no Metal command buffer");
+            return false;
+        }
         cb.label = @"cw MetalFX spatial upscale";
         [cb encodeWaitForEvent:ev value:waitValue];
         g_scaler.colorTexture = in;
@@ -166,6 +182,18 @@ bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outT
         g_scaler.inputContentHeight = inH;
         [g_scaler encodeToCommandBuffer:cb];
         [cb encodeSignalEvent:ev value:signalValue];
+        // The present waits for signalValue. If the GPU fails this buffer, its signal may never
+        // run, so give it here: one bad picture and then the blit, not a frozen game.
+        [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+          if (done.status != MTLCommandBufferStatusError)
+              return;
+          if (!g_unusable.exchange(true))
+              fprintf(stderr, "[metalfx] the GPU failed an upscale: %s. The bilinear blit from "
+                              "here on\n",
+                      done.error ? done.error.localizedDescription.UTF8String : "no reason given");
+          if (ev.signaledValue < signalValue)
+              ev.signaledValue = signalValue;
+        }];
         [cb commit];
         ++g_encodes;
         return true;
@@ -189,6 +217,8 @@ uint64_t EncodeCount()
 
 bool FailedFor(uint32_t inW, uint32_t inH, uint32_t outW, uint32_t outH)
 {
+    if (g_unusable)
+        return true;
     return g_failed.set && g_failed.inW == inW && g_failed.inH == inH &&
            g_failed.outW == outW && g_failed.outH == outH;
 }
