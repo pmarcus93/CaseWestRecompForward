@@ -3587,15 +3587,22 @@ M4 Pro, headless, 30 fps cap, no MSAA, 1680x720 unless it says otherwise. The cu
 | 1280x800, free play | the central 16:9 against 1280x720: median 0.999 over 123 frames |
 | 1280x800, the watch | 241 draws keep their projection, the clock fills the face. With the control it is flattened |
 | 1280x800, both verifiers and `CW_RING_TRACE=1` | 0 disagreements over 829,677 hits, `truncated=0`, 0 missing shaders |
-| the cutscene's start, and its end when skipped | the framing changes on frames that draw no world, so no frame is framed wrongly |
+| the cutscene's start, its own end, and its end when skipped | the framing changes on frames that draw no world, so no frame is framed wrongly |
+| a census of every recognised draw, in the cutscene, in play and with the watch open (temporary code) | the watch's 128x128 target is the only one that is not 16:9. Every world draw has a 16:9 viewport. The raw projection has one value, the UI's, and never the game camera's |
+| open play at 21:9 against 16:9, one matched frame, pixel by pixel | lights, shadows and floor marks are in the same place. The darkening at the edges of the picture is spread wider |
+| after the merge with §64 (`skip_lr`) | the same tests, 21:9 and 16:10 play (0.988 and 0.999), and `CW_CALLER_LR_SELFTEST=1` pass |
 
 ### Not checked
 
 - **The squeezed camera.** No scripted route reaches it. `CW_VK_XFORM_NO_LEAN=1` runs, and nothing more was shown.
-- **Other cutscenes.** The title culls to 16:9, so the sides of a shot can lack things.
+- **Other cutscenes.** The title culls to 16:9, so the sides of a shot can lack things. The cutscene state is read at the
+  swap, and the title can be a frame or two ahead, so a cutscene that cuts straight to or from play could show that many
+  frames framed wrongly.
+- **Other menus and rooms** can hold what the census did not see: a UI panel with a viewport of its own shape on the main
+  screen, or a world view drawn into a target that is not 16:9.
 - **Slot machines.** Case Zero notes that their reels may have the watch's defect. Unverified there and here.
 - **Effects in play at 21:9 and 16:10.** The world is corrected for the first time here. Particles, decals and lights that rebuild
-  a position from depth were not compared one by one.
+  a position from depth were compared in one room only.
 - **A change between two ultrawide sizes during the game,** which the cleared projections are for.
 - **Bars in a window narrower than the picture, with MetalFX.** The scaler still sizes for the whole picture, so the 16:9 part
   is enlarged once more and can look softer.
