@@ -11,3 +11,9 @@ void InputLatency_AfterCamera(uint8_t* base, uint32_t cam, CameraAngles before);
 
 // Ahead of the title taking the frame's input out of its queue. `pad` is that controller.
 void InputLatency_BeforeTake(PPCContext& ctx, uint8_t* base, uint32_t pad);
+
+// After the title made the frame's input the one the game reads.
+void InputLatency_AfterPublish(uint8_t* base, uint32_t pad);
+
+// Around the title's conversion of one sample (sub_82801A90), which `convert` is.
+void InputLatency_Convert(PPCContext& ctx, uint8_t* base, void (*convert)(PPCContext&, uint8_t*));
