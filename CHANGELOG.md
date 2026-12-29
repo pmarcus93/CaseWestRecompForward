@@ -3,6 +3,12 @@
 Releases of **Case West Recomp Forward**, newest first. It continues from the
 [original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp), which ended at v1.1.2.
 
+## [Unreleased]
+
+- On Mac, the performance panel (F6) now shows when each frame really reached the screen. Before, it
+  could miss a dropped frame. A new line says whether late frames were the game, the graphics chip or
+  the screen.
+
 ## [1.5.0-alpha.1] - 2026-12-27
 
 For macOS, and untested for Linux and the Steam Deck.

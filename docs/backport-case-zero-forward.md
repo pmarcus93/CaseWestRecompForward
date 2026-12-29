@@ -235,6 +235,8 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   Needs `host/live_panel.*`, `host/hitch_list.*`, `cpu/live_guest.h` (the per-title seams:
   `live_values.cpp`, `live_zone.cpp`, and hooks in heap watch, hitch recorder and the VFS) and the
   settings work of 6.6. `CW_LIVE_PANEL_KEYS` drives it with a window or without.
+- **8.5 Real display times on a Mac** (`3d3c1c5`, after v1.6.0). F5, F6 and `CW_PACING_LOG` use
+  Metal's own display times and name why a frame was late. Imported 2026-12-29, `imported-fixes.md` §60.
 
 ## Epic 9. Identity and release
 
