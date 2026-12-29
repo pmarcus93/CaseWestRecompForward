@@ -1009,7 +1009,9 @@ field=A5AD5AD8`. `A5AD5AD8` is `this+0x14`, the very field that site reads. The 
 
 At 3440x1440 the substitution hands the game **55.79°** in place of 43.0 (factor 1.3438):
 the angle whose 16:9 frustum covers the 21:9 view exactly. The renderer narrows the
-projection back, so the picture is unchanged while the culling covers all of it. **16:9
+projection back, so the picture is unchanged while the culling covers all of it. **[Corrected
+2026-12-29, §64: the renderer did not narrow it back on this title, so the world was drawn
+stretched sideways until then.]** **16:9
 with the slider at 0 is untouched by construction** — the block is skipped unless the
 slider is non-zero or the aspect factor is not 1.
 
@@ -3452,3 +3454,96 @@ window gives that size too. MetalFX then has nothing to do until the window is m
 **Not checked:** `CW_VK_COPY_QUEUE=1` with it (MoltenVK offers no such queue on this Mac, so that wait has never run), a GPU
 error during an upscale (the code for it has never run), the row seen in the launcher, fullscreen, MSAA, the live panel
 open while it upscales, Windows and Linux builds, and a person playing.
+
+## §64: Ultrawide: cutscenes, tight spaces, the watch, and a stretch of our own (Case Zero v1.6.0), 2026-12-29
+
+| | |
+|---|---|
+| **From** | Case Zero at v1.6.0 (`56cb188`): `5f954e1` and `1b1d789` (cutscenes and their switch), `01c3131` (tight spaces), `d78c834` (the watch) |
+| **Change** | Wider than 16:9, a cutscene's own 16:9 frame is shown whole, in the middle, and the scene continues at the sides. The view no longer jumps when the camera is squeezed. A target that is not 16:9 keeps its projection |
+| **Not from Case Zero** | The scene transform is now recognised at all: see the next section |
+| **Files** | `runtime/gpu/vk_renderer.{h,cpp}`, `runtime/cpu/cinematic_state.{h,cpp}` (new), `runtime/host/live_panel.cpp` |
+
+| switch | effect |
+|---|---|
+| `CW_VK_CINE_BARS=1` | cutscenes between black bars, the same as the live panel's "Ultrawide cutscenes" off |
+| `CW_VK_NO_CINE_FRAMING=1` | control: cutscenes cropped at the top and bottom |
+| `CW_VK_CINE_FRAMING_TRACE=1` | one `[cineframe]` line a frame: the decision, the title's state, the first world camera |
+| `CW_VK_XFORM_NO_LEAN=1` | control for tight spaces |
+| `CW_VK_WIDE_ALL_TARGETS=1` | control for the watch |
+| `CW_VK_XFORM_NO_REVERSED=1` | control for the stretch below |
+
+### The world was stretched on every ultrawide screen
+
+`SceneXformForm` finds the world's draws by the shape of their matrix, and it was Case Zero's test. It
+expects the depth row to be about 1.0 times the view row. **Case West's depth is reversed**: the raw projection
+has p22 = -0.0001 and p23 = +0.1 (near 1, far 0), so that factor is about 0 and every world draw was refused. No
+counter showed it, because a refused draw counts as nothing.
+
+So at 21:9 only the UI was ever corrected. In play, §12 widened the game's camera and the renderer never narrowed
+it back. In cutscenes nothing was done. Both came out stretched sideways, by 1.31 at 1680x720. This
+corrects §12, whose text says that the renderer narrows the projection back: on this title it did not.
+
+The test now also takes a reversed row: a factor below 0.01 and a positive p23. **Only wider than 16:9.** At 16:10
+the world has the same defect and is left as it was, because this work was not to change 16:10.
+
+### Is a cutscene playing? Read from this image
+
+Case Zero answers this in `speedrun_block.cpp`, which this port does not have. `cinematic_state.cpp` answers it
+here. No address or offset is Case Zero's; its functions were only the shapes to search for.
+
+| what | here | how |
+|---|---|---|
+| the title's state | game manager `*(0x82AF3020)`, id at `+0x24`, 11 names at `0x82A75254` | the title's accessor `sub_824AC8C8`, the only 1.000 shape match |
+| the names of the states | 4 FrontEnd, 7 InGame, 8 InGameTut1, 10 GameShow | `sub_829AA3F8` fills the table; its strings were read here |
+| the running cinematic | `*(0x82A73DE0)`, `+0x2C`, `+8`, then **`+0x1830`** | `sub_82491868`, the only 1.000 match. Case Zero has `+0x1570`, and the match cannot show that difference |
+| exclusive or not | byte `+0x1C` of the cinematic | `sub_8247A690` picks "Exclusive Cinematic" or "Non-Exclusive Cinematic" by it |
+
+The state is needed because the main menu's moving backdrop is an exclusive cinematic too. Seen live: state 4 with
+exclusive 1 gives no framing, and state 7 with exclusive 1 does.
+
+### What differs from Case Zero
+
+- The reversed depth row, above.
+- The watch rule applies wider than 16:9 only. Case Zero applies it at 16:10 too.
+- The live panel's box asks the resolution in force, not the settings, so it also works under `CW_VK_RES`.
+- The tight-space rule applies wider than 16:9 only, for the same reason.
+- Clip planes: a draw whose projection is left alone keeps its planes too. Case Zero scales them.
+- Saved projections are cleared when a resolution is applied. Their key does not tell one ultrawide shape from another,
+  so a change from 21:9 to 32:9 kept the old one's. Case Zero has the same key.
+- The main menu's backdrop is now cropped at 21:9, as in Case Zero. Before, it was stretched.
+
+### Checked here
+
+M4 Pro, headless, 30 fps cap, no MSAA, 1680x720 unless it says otherwise. The cutscene is Case 1-1's.
+
+| check | result |
+|---|---|
+| `settings_menu_test`, `perf_panel_test`, `perf_stats_test`, `present_pacing_test`, `refresh_caps_test`, `shown_frames_test`, `--smoke` | pass. None of them covers this code |
+| default | 86,991 world draws framed, picture 1680 wide |
+| `CW_VK_CINE_BARS=1` | 1280 wide in the cutscene. Against a 1280x720 run: median correlation 0.987 over 73 frames |
+| default, its central 16:9 against the same run | median 0.977 over 63 frames |
+| `CW_VK_NO_CINE_FRAMING=1` | framing counter absent, 1680 wide, cropped |
+| `CW_VK_XFORM_NO_REVERSED=1` | no world draw recognised. The whole picture squeezed to 16:9 matches at 0.983: it was stretched |
+| the live panel's box, and Shift+F5 between sides | the picture goes between 1680 and 1280 in the middle of the cutscene |
+| the cutscene skipped, then free play in Case 1-2 | 0 missing shaders. The central 16:9 against a 1280x720 run: median 0.988 over 126 frames (the whole picture: 0.597) |
+| `CW_RING_TRACE=1` | `truncated=0` |
+| `CW_VK_VERIFY_CONST_MEMO=1` and `CW_VK_VERIFY_PATCH_MEMO=1`, with the watch opened | 0 disagreements, the second over 910,679 hits |
+| the watch, opened in play | 264 draws keep their projection. The clock is round and fills the face. With `CW_VK_WIDE_ALL_TARGETS=1`: 0 draws, and the clock is squeezed with a dark strip on each side |
+| the base of this branch against it, same cutscene | 1280x720: median 0.997 over 45 frames. 1280x800: 0.996. No new counter at either |
+| the cutscene's start, and its end when skipped | the framing changes on frames that draw no world, so no frame is framed wrongly |
+
+### Not checked
+
+- **The squeezed camera.** No scripted route reaches it. `CW_VK_XFORM_NO_LEAN=1` runs, and nothing more was shown.
+- **Other cutscenes.** The title culls to 16:9, so the sides of a shot can lack things.
+- **Slot machines.** Case Zero notes that their reels may have the watch's defect. Unverified there and here.
+- **Effects in play at 21:9.** The world is corrected for the first time here. Particles, decals and lights that rebuild
+  a position from depth were not compared one by one.
+- **A change between two ultrawide sizes during the game,** which the cleared projections are for.
+- **Bars in a window narrower than the picture, with MetalFX.** The scaler still sizes for the whole picture, so the 16:9 part
+  is enlarged once more and can look softer.
+- **Panels without a swapchain** (headless and the SDL fallback) are drawn before the crop, so bars cut their edges.
+- **The panel's box locked by `CW_VK_CINE_BARS=1` or `CW_VK_NO_CINE_FRAMING=1`:** written, not seen.
+- `[cineframe]` shows no camera at 16:9 and 16:10, because the reversed row is only recognised wider than that.
+- A real ultrawide screen, Windows and Linux builds, and a person playing.
