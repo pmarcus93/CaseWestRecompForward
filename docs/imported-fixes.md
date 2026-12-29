@@ -3455,7 +3455,7 @@ window gives that size too. MetalFX then has nothing to do until the window is m
 error during an upscale (the code for it has never run), the row seen in the launcher, fullscreen, MSAA, the live panel
 open while it upscales, Windows and Linux builds, and a person playing.
 
-## §64: Ultrawide: cutscenes, tight spaces, the watch, and a stretch of our own (Case Zero v1.6.0), 2026-12-29
+## §64: Ultrawide and 16:10: cutscenes, tight spaces, the watch, and a stretch of our own (Case Zero v1.6.0), 2026-12-29
 
 | | |
 |---|---|
@@ -3473,7 +3473,7 @@ open while it upscales, Windows and Linux builds, and a person playing.
 | `CW_VK_WIDE_ALL_TARGETS=1` | control for the watch |
 | `CW_VK_XFORM_NO_REVERSED=1` | control for the stretch below |
 
-### The world was stretched on every ultrawide screen
+### The world was stretched on every screen that is not 16:9
 
 `SceneXformForm` finds the world's draws by the shape of their matrix, and it was Case Zero's test. It
 expects the depth row to be about 1.0 times the view row. **Case West's depth is reversed**: the raw projection
@@ -3484,8 +3484,17 @@ So at 21:9 only the UI was ever corrected. In play, §12 widened the game's came
 it back. In cutscenes nothing was done. Both came out stretched sideways, by 1.31 at 1680x720. This
 corrects §12, whose text says that the renderer narrows the projection back: on this title it did not.
 
-The test now also takes a reversed row: a factor below 0.01 and a positive p23. **Only wider than 16:9.** At 16:10
-the world has the same defect and is left as it was, because this work was not to change 16:10.
+At 16:10, the Steam Deck's shape, the same defect made the world 1.11 times too tall.
+
+The test now also takes a reversed row: a factor below 0.01 and a positive p23. At 16:9 it does not, so nothing
+changes there.
+
+### Cutscenes at 16:10
+
+Case Zero's narrow patch cuts a tenth of the width of a camera that the game did not widen, and a cutscene's is
+one. So a cutscene gets the same treatment as on ultrawide with the axes swapped: its 16:9 frame keeps its full width, and
+the scene continues above and below it. This half is Case West's own. It has no bars: `CW_VK_CINE_BARS=1` and the
+panel's box act on ultrawide only.
 
 ### Is a cutscene playing? Read from this image
 
@@ -3505,13 +3514,12 @@ exclusive 1 gives no framing, and state 7 with exclusive 1 does.
 ### What differs from Case Zero
 
 - The reversed depth row, above.
-- The watch rule applies wider than 16:9 only. Case Zero applies it at 16:10 too.
+- Cutscenes at 16:10 are framed, not cropped.
 - The live panel's box asks the resolution in force, not the settings, so it also works under `CW_VK_RES`.
-- The tight-space rule applies wider than 16:9 only, for the same reason.
 - Clip planes: a draw whose projection is left alone keeps its planes too. Case Zero scales them.
 - Saved projections are cleared when a resolution is applied. Their key does not tell one ultrawide shape from another,
   so a change from 21:9 to 32:9 kept the old one's. Case Zero has the same key.
-- The main menu's backdrop is now cropped at 21:9, as in Case Zero. Before, it was stretched.
+- The main menu's backdrop is now cropped at 21:9 and 16:10, as in Case Zero. Before, it was stretched.
 
 ### Checked here
 
@@ -3530,7 +3538,12 @@ M4 Pro, headless, 30 fps cap, no MSAA, 1680x720 unless it says otherwise. The cu
 | `CW_RING_TRACE=1` | `truncated=0` |
 | `CW_VK_VERIFY_CONST_MEMO=1` and `CW_VK_VERIFY_PATCH_MEMO=1`, with the watch opened | 0 disagreements, the second over 910,679 hits |
 | the watch, opened in play | 264 draws keep their projection. The clock is round and fills the face. With `CW_VK_WIDE_ALL_TARGETS=1`: 0 draws, and the clock is squeezed with a dark strip on each side |
-| the base of this branch against it, same cutscene | 1280x720: median 0.997 over 45 frames. 1280x800: 0.996. No new counter at either |
+| the base of this branch against it, same cutscene | 1280x720: median 0.997 over 45 frames, no new counter |
+| 1280x800, the same cutscene | the central 16:9 against a 1280x720 run: median 0.996 over 62 frames. `CW_VK_XFORM_NO_REVERSED=1`: 0.856, and there the whole picture squeezed to 16:9 matches (0.968) |
+| 1280x800, `CW_VK_NO_CINE_FRAMING=1` | framing counter absent, the sides are cut |
+| 1280x800, free play | the central 16:9 against 1280x720: median 0.999 over 123 frames |
+| 1280x800, the watch | 241 draws keep their projection, the clock fills the face. With the control it is flattened |
+| 1280x800, both verifiers and `CW_RING_TRACE=1` | 0 disagreements over 829,677 hits, `truncated=0`, 0 missing shaders |
 | the cutscene's start, and its end when skipped | the framing changes on frames that draw no world, so no frame is framed wrongly |
 
 ### Not checked
@@ -3538,12 +3551,12 @@ M4 Pro, headless, 30 fps cap, no MSAA, 1680x720 unless it says otherwise. The cu
 - **The squeezed camera.** No scripted route reaches it. `CW_VK_XFORM_NO_LEAN=1` runs, and nothing more was shown.
 - **Other cutscenes.** The title culls to 16:9, so the sides of a shot can lack things.
 - **Slot machines.** Case Zero notes that their reels may have the watch's defect. Unverified there and here.
-- **Effects in play at 21:9.** The world is corrected for the first time here. Particles, decals and lights that rebuild
+- **Effects in play at 21:9 and 16:10.** The world is corrected for the first time here. Particles, decals and lights that rebuild
   a position from depth were not compared one by one.
 - **A change between two ultrawide sizes during the game,** which the cleared projections are for.
 - **Bars in a window narrower than the picture, with MetalFX.** The scaler still sizes for the whole picture, so the 16:9 part
   is enlarged once more and can look softer.
 - **Panels without a swapchain** (headless and the SDL fallback) are drawn before the crop, so bars cut their edges.
 - **The panel's box locked by `CW_VK_CINE_BARS=1` or `CW_VK_NO_CINE_FRAMING=1`:** written, not seen.
-- `[cineframe]` shows no camera at 16:9 and 16:10, because the reversed row is only recognised wider than that.
-- A real ultrawide screen, Windows and Linux builds, and a person playing.
+- `[cineframe]` shows no camera at 16:9, because the reversed row is not recognised there.
+- A real ultrawide screen, a Steam Deck, Windows and Linux builds, and a person playing.
