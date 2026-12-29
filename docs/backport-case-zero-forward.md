@@ -167,8 +167,9 @@ options-off build (`gen_ppc_options_off.sh`) behaves the same.
 - **5.1 Window and driver:** high-DPI window, VSync off, resolution list, Window and Fullscreen,
   title-bar click (#2, #7, #10); only the bundled MoltenVK, picked by driver id (#5, #30); Mac
   advice when graphics fail (`1a3920a`).
-- **5.2 MetalFX upscaling** (#2, #10): two new files, off by default. Take the end state, not the
-  presets that #10 removed.
+- **5.2 MetalFX upscaling** (#2, #10): two new files. Take the end state, not the presets that #10
+  removed. On by default on a Mac, as in v1.6.0 (`f4d5783`); this line said off until 2026-12-29.
+  Imported 2026-12-29, `imported-fixes.md` §63.
 - **5.3 Metal overlay setting on macOS** (`ba87328`, v1.6.0). A `METAL OVERLAY` row (`metal_hud` in
   the settings file) and a box on the live panel toggle Apple's Metal HUD from the window thread;
   off by default. `MTL_HUD_ENABLED` in the environment still decides and locks the row. Needs
