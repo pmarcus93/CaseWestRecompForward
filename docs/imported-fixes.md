@@ -3333,7 +3333,7 @@ and shown a refresh late was therefore a perfect frame on F5, F6 and in `CW_PACI
 | **From** | Case Zero `3d3c1c5` (its #85, after v1.6.0). The full record is its `docs/present-pacing.md` §10 |
 | **Change** | On macOS the samples are Metal's own display times, from `VK_GOOGLE_display_timing`. MoltenVK fills in the time its callback ran when Metal gives none and does not say so, so times are believed only while they lie whole refreshes apart (`host/shown_frames.*`). Otherwise the panels use present calls and say so. Each late frame gets a cause: the game or renderer, the GPU, or the screen (ready in time, shown late) |
 | **Files** | `runtime/host/{shown_frames,pacing_graph,hitch_list}.{h,cpp}`, `runtime/host/{perf_panel,live_panel}.cpp`, `runtime/gpu/vk_renderer.cpp`, `tools/shown_frames_test.cpp`, `tools/perf_panel_test.cpp` |
-| **What differs** | Only names, comments and `perf_panel_test`, which Case Zero does not have and which now checks the count by cause. No guest address is involved |
+| **What differs** | Names, comments, `perf_panel_test` (Case Zero does not have it; it now checks the count by cause) and one rule, below. No guest address is involved |
 | **Not changed** | Frame pacing. Windows and Linux keep their present_wait times and show no causes |
 
 **Checked here** (M4 Pro): `shown_frames_test`, `perf_panel_test`, `perf_stats_test`,
@@ -3343,3 +3343,18 @@ F5 and F6 are drawn, and both say that there are no display times.
 **A control by accident.** In a 60 s fullscreen run at a 75 cap on a 75 Hz screen another
 window was in front of the game. macOS gave no real time for any of 2,259 frames: the reported ones were a
 median 0.04 ms off the refreshes, where real ones were 0.0001 ms off in Case Zero. None was believed.
+
+**Real times, in play** (4 min 50 s, windowed and then fullscreen, 75 Hz). They were believed within seconds,
+dropped at the change to fullscreen and believed again after it. Of 16 `[longframe]` lines 14 have a
+cause: 10 screen, 3 game, 1 GPU. The other two are the change to fullscreen. No guest fault.
+
+**The rule that differs.** With a GPU slower than the refresh rate, the renderer waits for it and
+calls late, and the imported rule then blamed the game: in a simulated 18 ms GPU, 95 of 105 late
+frames. Now it is the GPU when each of the frames before took it longer than a frame lasts. Two
+simpler versions were rejected: counting the late frame itself, or the sum of the earlier ones,
+turned late calls in Case Zero's recordings into GPU ones. The final rule leaves all three
+recordings as they were. `shown_frames_test` covers both sides. Case Zero does not have this yet.
+
+**Open.** Six of the 10 screen lines come in runs of 9 to 18 long frames, at 2560x1080 and 1920x1080, some with the GPU at
+18 to 21 ms. No `CW_VK_PACE_TRACE` was recorded, so whether the screen is the right cause there is
+not known. This rule does not touch that case. Windows and Linux builds were not made.
