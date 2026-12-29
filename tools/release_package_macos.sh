@@ -255,6 +255,7 @@ echo "==> THIRD_PARTY.md"
     echo '| SIMDe | MIT | compiled in |'
     echo '| miniz | public domain / unlicense | compiled in |'
     echo '| Xenia (Ben Vanik) | BSD 3-Clause | the packed-mip layout rule in the renderer follows its `GetPackedMipOffset`; licence in `Contents/Resources/licenses/LICENSE.XENIA` in the app |'
+    echo '| Dear ImGui (Omar Cornut) | MIT | compiled in (the performance panel and the live tuning panel, for development); licence in `Contents/Resources/licenses/LICENSE.imgui` |'
     echo '| XenonLive client library (libxlive) | see the XenonLive repository | compiled in |'
     echo '| curl (libcurl) | curl licence | the copy macOS ships (`/usr/lib/libcurl.4.dylib`) |'
     echo
@@ -283,6 +284,8 @@ echo "==> THIRD_PARTY.md"
 [ -f "$ROOT/tools/licenses/LICENSE.DXC.txt" ] && cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$RES/licenses/LICENSE.DXC"
 
 cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$RES/licenses/LICENSE.XENIA"
+cat "$ROOT/runtime/thirdparty/imgui/LICENSE.txt" "$ROOT/runtime/thirdparty/imgui/LICENSE-PARTS.txt" \
+    > "$RES/licenses/LICENSE.imgui"
 cp "$ROOT/runtime/thirdparty/miniz/LICENSE" "$RES/licenses/LICENSE.miniz"
 # MoltenVK and the Vulkan loader have the same licence, and its text must go with them.
 MVK_LICENSE=$(dirname "$(readlink -f "$BREW/lib/libMoltenVK.dylib")")/../LICENSE
