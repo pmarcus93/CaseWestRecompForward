@@ -900,6 +900,21 @@ message(STATUS "Case West Recomp Forward ${CW_PROJECT_VERSION} (${CW_PROJECT_BUI
 set_source_files_properties(host/project_version.cpp PROPERTIES COMPILE_DEFINITIONS
     "CW_PROJECT_VERSION=\"${CW_PROJECT_VERSION}\";CW_PROJECT_BUILD=\"${CW_PROJECT_BUILD}\"")
 
+# The Windows executable's icon and version details (host/cw_runtime.rc.in).
+if(WIN32)
+    enable_language(RC)
+    set(CW_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../tools/release/icon/cw_runtime.ico")
+    string(REPLACE "." "," CW_VERSION_COMMAS "${CW_PROJECT_VERSION_NUMBERS}")
+    set(CW_VERSION_FLAGS 0x0)
+    if(NOT CW_PROJECT_VERSION STREQUAL CW_PROJECT_VERSION_NUMBERS)
+        set(CW_VERSION_FLAGS 0x2)
+    endif()
+    configure_file(host/cw_runtime.rc.in "${CMAKE_CURRENT_BINARY_DIR}/cw_runtime.rc" @ONLY)
+    target_sources(cw_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cw_runtime.rc")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/cw_runtime.rc" PROPERTIES
+        OBJECT_DEPENDS "${CW_ICON_FILE}")
+endif()
+
 # THE PRESENT-PACING SCHEDULER'S CHECK (tools/present_pacing_test.cpp): the cadence
 # predictions for whole and fractional refresh ratios against a simulated FIFO display.
 # Pure arithmetic, so it builds in seconds and needs nothing the runtime needs. Run

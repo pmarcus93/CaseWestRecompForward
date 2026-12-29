@@ -10,6 +10,7 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - On Mac, the performance panel (F6) now shows when each frame really reached the screen. Before, it
   could miss a dropped frame. A new line says whether late frames were the game, the graphics chip or
   the screen.
+- On Windows, the game's program file now has an icon, a name and a version number.
 
 ## [1.5.0-alpha.1] - 2026-12-27
 

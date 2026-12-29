@@ -4,17 +4,21 @@
 # build). Exit 1 = a check failed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-F=$(mktemp); trap 'rm -f "$F"' EXIT
+F=$(mktemp); P=$(mktemp); trap 'rm -f "$F" "$P"' EXIT
+echo "include($PWD/runtime/project_version.cmake)
+message(\"numbers=\${CW_PROJECT_VERSION_NUMBERS}\")" > "$P"
 bad=0
 check() { # $1 = what the file holds, $2 = the numbers expected, empty = must be refused
     printf '%b' "$1" > "$F"
     local full num rc=1
     full=$(tools/project_version.sh "$F" 2>/dev/null) || full=
     num=$(tools/project_version.sh --numbers "$F" 2>/dev/null) || num=
-    cmake -DCW_VERSION_FILE="$F" -P runtime/project_version.cmake >/dev/null 2>&1 && rc=0
+    local built
+    built=$(cmake -DCW_VERSION_FILE="$F" -P "$P" 2>&1) && rc=0
+    [ $rc = 1 ] || [ "$built" = "numbers=$2" ] || rc="0 with $built"
     local want=${2:+$(printf '%b' "$1")} wantrc=1
     [ -z "$2" ] || wantrc=0
-    if [ "$full" = "$want" ] && [ "$num" = "$2" ] && [ $rc = $wantrc ]; then
+    if [ "$full" = "$want" ] && [ "$num" = "$2" ] && [ "$rc" = $wantrc ]; then
         echo "ok   '$1' -> '${num:-refused}'"
     else
         echo "FAIL '$1': script '$full' and '$num', cmake exit $rc"; bad=1
