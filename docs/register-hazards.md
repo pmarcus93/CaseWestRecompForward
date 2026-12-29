@@ -4,7 +4,9 @@ Written 2026-12-25 for story 3.1 and 3.2 of `backport-case-zero-forward.md`, as 
 
 **Since then (same day, `imported-fixes.md` §26):** the detector is in `tools/`, it knows the two
 rules below, the accepted list exists, and `skip_msr` is on. On 2026-12-27 (§46) the tripwires were
-written and `cr_as_local`, `ctr_as_local`, `xer_as_local` and `reserved_as_local` went on.
+written and `cr_as_local`, `ctr_as_local`, `xer_as_local` and `reserved_as_local` went on. On
+2026-12-29 (§64) the four-target caller-LR list, header, gate and self-test went in and `skip_lr`
+was turned on.
 
 XenonRecomp can keep guest registers in C++ locals instead of the shared `PPCContext`. A local
 belongs to one function and starts at zero. Code that expects a register from another function then
@@ -20,8 +22,9 @@ reads a wrong value and says nothing. This document checks every place the censu
 - **`ctr_as_local` and `skip_msr` do not need to stay off** for the reasons the plan first gave. Neither
   needs a sync entry. `skip_msr` needed only the corrected detector, and is on. `ctr_as_local` also
   needs three host files changed and the 7 tripwires.
-- **`skip_lr` needs a list of four targets.** This is the option that can fail silently: a target
-  missing from the list compiles and then misbehaves.
+- **`skip_lr` is on with a list of four targets.** This is the option that can fail silently: a
+  target missing from the list compiles and then misbehaves, so `config/caller_lr.toml`,
+  `tools/verify_caller_lr.py` and `runtime/cpu/caller_lr.h` are now in the tree.
 - **`non_argument_as_local` and `non_volatile_as_local` are the ones with real hazards.** They need a
   generated sync list (240 functions today) and a review that this document did not finish.
 
@@ -181,8 +184,8 @@ entered through an address built some other way, the tripwire says so. The eight
 
 | target | hook | needs this return address | effect if it is wrong |
 |---|---|---|---|
-| `sub_82792530` | `zombie_heap.cpp:88` | `0x82588994` | The zombie heap block does not grow. **On by default** |
-| `sub_82790278` | `zombie_heap.cpp:107` | `0x825889AC` | The heap itself does not grow. **On by default** |
+| `sub_82792530` | `zombie_heap.cpp:88` | `0x82588994` | With `CW_ZOMBIE_HEAP_GROWTH_MB` set, the zombie heap block does not grow |
+| `sub_82790278` | `zombie_heap.cpp:107` | `0x825889AC` | With `CW_ZOMBIE_HEAP_GROWTH_MB` set, the heap itself does not grow |
 | `sub_8246D1A0` | `camera_fov.cpp:155`, `170` | `0x8246F730` (virtual call) | No field of view change, and wide screens lose their culling fix |
 | `0x829CADE4`, `XamGetSystemVersion` | `imports.cpp:3461` | `0x82606798`, `0x82606D5C` | Session calls refuse. Only matters with `CW_XLIVE_COOP=1`; otherwise the answer is 0 for everyone |
 
@@ -198,9 +201,11 @@ Two more things break under `skip_lr`, both diagnostics: the guest stack walks i
 In guest code, 6 of 40,720 `mflr`/`mtlr` instructions do not use `r12`. They are in setjmp, longjmp
 and `sub_82838F10`, a wrapper around `RtlUnwind`. None uses LR as data on a path that can run.
 
-A trial `caller_lr.toml` with these four targets was generated and passes the `verify_caller_lr.py` gate,
-with its address table rewritten for this game: 1,994 direct calls keep LR, 113,213 drop it, 30,468
-indirect calls keep it. Adding a fifth target without regenerating makes the gate fail, as it should.
+The four-target `config/caller_lr.toml` is in the tree and passes `tools/verify_caller_lr.py` on the
+regenerated `ppc/`: 4 configured targets, 779 indirect-tail seeds and 802 functions tracked after
+tail-branch closure; 1,994 direct calls keep LR, 126,485 direct calls drop it, 30,468 indirect calls
+keep it (32,462 LR stores left of 158,947 in the options-off tree). The gate was shown capable of
+failing: removing one target makes it report every direct call to that target as an untracked store.
 
 ## Host code that touches registers the options move
 
@@ -229,7 +234,7 @@ trial sync list.
 | `reserved_as_local` | **On** | No hits |
 | `ctr_as_local` | **On** | H2 is a false alarm. No sync entry needed |
 | `skip_msr` | **On** | H3 is a false alarm. No host reader. It uses neither the accepted list nor the tripwires |
-| `skip_lr` | Safe only with the four named targets | Leave off until the list, the gate and `caller_lr.h` are in |
+| `skip_lr` | **On** | Implemented 2026-12-29 with the four named targets, `caller_lr.h`, the self-test and `verify_caller_lr.py` (§64) |
 | `non_argument_as_local`, `non_volatile_as_local` | Leave off for now. Only together, and only with the generated sync list | Real hazards, see below |
 
 **Common work:** a tripwire for each of the 7 functions. The accepted list and the corrected detector
@@ -270,7 +275,7 @@ been checked here.
 
 ## What remains unknown
 
-- Nothing was run in the game, `skip_msr` included. "Safe" means no hazard was found in the code, not that a build was played.
+- Nothing was played end to end, `skip_msr` included. "Safe" means no hazard was found in the code and the gates below passed, not that a full playthrough happened. For `skip_lr`, 2026-12-29 added a headless boot and self-test; clean-machine CPU and wall measurements and a real-display sitting remain owed.
 - The 9 address-taken functions, and the 3 that are also called directly, need reading one by one
   before the last two options go on.
 - "Unreachable" rests on searches for direct branches, whole address words, switch labels and address
