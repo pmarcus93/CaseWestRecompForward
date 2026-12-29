@@ -16,6 +16,18 @@ earlier samples stay in it, so a short press between two frames is still seen.
 
 `CW_INPUT_FRESH=0` is the control: the title's own last poll is the newest input of a frame.
 
+**The number of samples is the title's clock.** Each source (a button, a trigger, half a stick) counts
+how long it has been held in samples, not in milliseconds (`sub_827FE7B0`). A `QUICKTIMEDRELEASE` in
+`padmap.txt` is a release after fewer than 20 of them (`sub_827FD7C0`), and only X has such a command
+(Square, Y on a Nintendo controller, the left mouse button). The extra read used to add one sample a
+frame, so an ordinary tap of X counted as too long, more often the higher the frame rate, and many
+melee attacks ignored it.
+
+Now the new sample takes the place of the one before it, and is one more only when a button changed. In
+a frame with nothing queued (shorter than the title's poll) it is converted for the sticks and the
+title's counters are put back (`InputLatency_Convert`). `CW_INPUT_FRESH=2` is the old behaviour, and
+`CW_INPUT_TIMER=1` prints each press of X in ms and in samples. Measured here: `imported-fixes.md` §66.
+
 ## 2. With a frame cap, the wait comes before the input and not after
 
 A cap releases one frame per period. The title started its next frame as soon as it could, read

@@ -3610,3 +3610,33 @@ M4 Pro, headless, 30 fps cap, no MSAA, 1680x720 unless it says otherwise. The cu
 - **The panel's box locked by `CW_VK_CINE_BARS=1` or `CW_VK_NO_CINE_FRAMING=1`:** written, not seen.
 - `[cineframe]` shows no camera at 16:9, because the reversed row is not recognised there.
 - A real ultrawide screen, a Steam Deck, Windows and Linux builds, and a person playing.
+
+## §66: Quick taps of X count again (Case Zero #88 `07ca9e7`, #89 `cbcae60`), 2026-12-29
+
+**The defect.** Reported in play here with a Switch Pro Controller: attacks with Y (the title's X) often did
+nothing. It came with §59's extra controller read, so no release has it. The title counts a hold in
+controller samples, a quick release is one under 20, and that read added a sample every frame.
+
+| | |
+|---|---|
+| **Change** | The fresh sample replaces the one before it unless a button changed. In a frame with nothing queued it is used for the sticks and not counted |
+| **Files** | `runtime/cpu/input_latency.{h,cpp}`, `runtime/cpu/native_kbm.cpp` |
+| **Switches** | `CW_INPUT_FRESH=2` is the old behaviour, `=0` the title alone. `CW_INPUT_TIMER=1` prints each press of X in ms and in samples |
+| **What differs** | Names and guest addresses only |
+
+**Addresses,** each the only 1.000 shape match: `82803E10` is `827FE7B0` (the counters), `82802E20` is
+`827FD7C0` (the limit, `cmpwi r11,20`), `82804AF8` is `827FF4C0`, `828070E0` is `82801A90`, `82806600` is
+`82800F38`. The offsets were read in this image: queue count +9132, samples +9876, sources +4568, 48 bytes each.
+
+**Taps of X of 100, 130 and 150 ms,** 24 a run, headless, M4 Pro. How many counted as quick:
+
+| frame cap | before (`=2`) | now | the title alone (`=0`) |
+|---|---|---|---|
+| 72 | 9 of 24 | 24 of 24 | 24 of 24 |
+| none (500) | 0 of 24 | 24 of 24 | 24 of 24 |
+
+A tap of 130 ms with no cap was 46 to 52 samples before, 13 to 14 now, and 12 to 14 in the title alone. The unit tests,
+`--smoke` and `CW_CALLER_LR_SELFTEST=1` pass, with 0 guest faults.
+
+**Owed:** a person attacking with a controller, the age of the sticks above 100 fps (the timer does not follow scripted
+sticks), Windows and Linux builds.
