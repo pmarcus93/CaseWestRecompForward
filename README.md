@@ -28,8 +28,8 @@ The **whole single-player game**, start to finish, with the Xbox 360's own audio
 - **Even motion** at 60 fps or any other cap your screen can show evenly.
 - **A performance panel** you can turn on in the settings menu or with **F6**: a live frame graph,
   CPU and GPU load, memory and heat.
-- **More detail at a distance.** Zombie Detail shows zombies in full detail from further away than
-  the Xbox did, and Shadow Bias keeps thin shadows that the original lost.
+- **More detail at a distance.** Zombie Detail can show zombies in full detail from further away
+  than the Xbox did, and Shadow Bias keeps thin shadows that the original lost.
 - **Ultrawide and 16:10 screens.** On 21:9, raise Field of View: the original view was made
   for 16:9.
 - **Subtitles** in English, French, Italian, Spanish, Japanese or Korean.
