@@ -17,6 +17,7 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
   shot, instead of losing the top and bottom, and show more at the sides.
 - On ultrawide screens, a fix from Case Zero for the view stretching for a moment when the camera is pushed close to
   Chuck in a tight space. Nobody has seen it at work in this game yet.
+- On ultrawide screens, the face of Chuck's watch is no longer squeezed.
 - On Windows, the game's program file now has an icon, a name and a version number.
 
 ## [1.5.0-alpha.1] - 2026-12-27

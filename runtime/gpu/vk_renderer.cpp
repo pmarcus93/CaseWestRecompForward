@@ -1817,6 +1817,26 @@ inline bool NoWideFill()
     return o;
 }
 
+// A PICTURE WITH A SHAPE OF ITS OWN: a draw whose viewport is not 16:9. The title draws the
+// clock of Chuck's watch with the UI projection into a 128x128 target and puts the result on
+// the watch as a texture. That target does not widen with the surface, so correcting the
+// projection there squeezed the clock and left dark strips beside it (21:9: x scaled by 1/k).
+// Such a draw keeps its projection. The screen's own UI has a 1280x720 viewport; a draw with
+// the viewport transform off carries a stale one, so it is not asked. This cannot see a
+// separate target that is itself 16:9. CW_VK_WIDE_ALL_TARGETS=1 is the control arm.
+inline bool OwnShapeTarget(const uint32_t* regs)
+{
+    static const bool off = EnvOn("CW_VK_WIDE_ALL_TARGETS");
+    if (off || (regs[xenos::kPaClVteCntl] & 5) != 5)   // the x and y scales are in use
+        return false;
+    float x, y;
+    memcpy(&x, regs + xenos::kPaClVportXScale, 4);
+    memcpy(&y, regs + xenos::kPaClVportYScale, 4);
+    x = std::fabs(x) * 9.0f;
+    y = std::fabs(y) * 16.0f;
+    return std::fabs(x - y) > 0.02f * y;
+}
+
 // THE 16:9 SCENE PROJECTION, recognized structurally in a VS constant window's c0..c3.
 // The shape is the one part 58's pose work measured (tools/pose_read.py,
 // clip_plane_space.py): row 3 exactly (0,0,1,0) — w_clip = z_view, a perspective —
@@ -1958,8 +1978,9 @@ inline int PatchWideProjection(uint32_t* c, bool cover = false)
     const int form = SceneXformForm(c, bEff);
     if (form == 0)
         return 0;
-    // A recognized RAW form that is the engine's full-screen cover quad keeps its
-    // own projection — see CoverQuadWindow. Form 3 so the counter can say so.
+    // A recognized RAW form that is the engine's full-screen cover quad, or that draws into
+    // a target with a shape of its own, keeps its own projection — see CoverQuadWindow and
+    // OwnShapeTarget. Form 3 so the counter can say so.
     if (cover && form == 1)
         return 3;
     const float k = WideFovFactor();
@@ -6128,6 +6149,7 @@ struct Renderer
     uint64_t constMemoPsVersion = 0;
     uint64_t constMemoFrame = ~0ull;
     uint32_t constMemoVsBase = 0;
+    bool constMemoVsOwnShape = false;
     uint32_t constMemoPsBase = 0;
     VkDeviceSize constMemoVsAt = 0;
     VkDeviceSize constMemoPsAt = 0;
@@ -22930,7 +22952,12 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
     // key stays exactly as it was — that path has to remain the pre-part-72 renderer
     // byte for byte, because it is both the control arm and, since part 74, the default.
     const bool shaderKeyed = !ConstGatherOff();
+    // The projection patch depends on the target's shape (OwnShapeTarget), which is not a
+    // constant and so does not move the version: it is part of the key. Only on a wide surface:
+    // Case Zero asks at 16:10 too, and here that mode was to stay as it is.
+    const bool ownShape = WideMode() && OwnShapeTarget(regs);
     const bool vsSame = memoOn && R->constMemoVsValid &&
+                        R->constMemoVsOwnShape == ownShape &&
                         R->constMemoVsVersion == vsVersion &&
                         R->constMemoVsBase == memoVsBase &&
                         (!shaderKeyed || R->constMemoVsFor == &vs);
@@ -23187,7 +23214,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             // FILE, which is ordinary cached memory — the arena copy is write-combined
             // and reading it is what part 75 removed from this path.
             const uint8_t coverNow =
-                (wideNow && !NoWideFill() && CoverQuadWindow(vsSrc)) ? 1 : 0;
+                (wideNow && (ownShape || (!NoWideFill() && CoverQuadWindow(vsSrc)))) ? 1 : 0;
             if (!patchInPlace && !NoPatchMemo())
             {
                 for (int way = 0; way < 4; ++way)
@@ -23293,7 +23320,10 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                     COUNT("draw: COMPOSITE viewproj framed at 16:9 (cutscene)");
                     break;
                 case 3:
-                    COUNT("draw: full-screen FILL left at its own scale (part 121)");
+                    if (ownShape)
+                        COUNT("draw: raw projection left alone (target is not 16:9)");
+                    else
+                        COUNT("draw: full-screen FILL left at its own scale (part 121)");
                     break;
             }
 
@@ -23340,6 +23370,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             }
             _pcpatch.Close();
             R->constMemoVsFor = &vs;
+            R->constMemoVsOwnShape = ownShape;
             R->constMemoVsValid = true;
             R->constMemoVsVersion = vsVersion;
             R->constMemoVsBase = vsBase;
@@ -23376,7 +23407,8 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             PatchFovProjection(scratch.data(), FovHalfRadThisFrame());
             if (AspectPatchActive())
                 PatchWideProjection(scratch.data(),
-                                    !NoWideFill() && CoverQuadWindow(scratch.data()));
+                                    ownShape || (!NoWideFill() &&
+                                                 CoverQuadWindow(scratch.data())));
             ApplyShadowBias(scratch.data() + 256 * 4, scratch.data() + 256 * 4, ps);
             if (g_constMemoVerifyPoison)
             {
@@ -24796,7 +24828,12 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                         p[1] /= r;
                         COUNT("draw: user clip plane compensated for the fov slider");
                     }
-                    if (WideMode())
+                    // A raw projection that the patch left alone (its form 3) keeps its planes.
+                    const bool kept = WideMode() && ucpForm == 1 &&
+                        (OwnShapeTarget(regs) ||
+                         (!NoWideFill() &&
+                          CoverQuadWindow(&regs[xenos::kAluConstantBase + memoVsBase * 4])));
+                    if (WideMode() && !kept)
                     {
                         // Mirrors the wide patch exactly (part 62 §6cu): raw form
                         // scales oPos.x by 1/k -> plane.x scales by k; composite
