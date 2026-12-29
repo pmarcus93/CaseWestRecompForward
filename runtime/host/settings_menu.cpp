@@ -68,8 +68,10 @@ constexpr Pin kPins[] = {
     { Row::ShadowBias, "CW_SHADOW_BIAS", NonEmpty },
     { Row::Msaa, "CW_VK_MSAA", Samples },
     { Row::ZombieDetail, "CW_CROWD_LOD", NonEmpty },
+    { Row::QuickCamera, "CW_QUICK_CAMERA", Any },
     { Row::Subtitles, "CW_LANGUAGE", Between<1, 8> },
     { Row::PerfPanel, "CW_PACING_GRAPH", Any },
+    { Row::MetalHud, "MTL_HUD_ENABLED", Any },
 };
 const Pin* PinOf(Row r, const char** value = nullptr)
 {
@@ -119,10 +121,12 @@ Range RangeOf(Row r, const Machine& m)
         case Row::VSync:            return { 0, 1, 1, true };
         case Row::PadLayout:        return { 0, 3, 1, true };
         case Row::Subtitles:        return { 0, 5, 1, true };
+        case Row::QuickCamera:      return { 0, 1, 1, true };
         case Row::PerfPanel:        return { 0, 1, 1, true };
         case Row::PerfPanelCorner:  return { 0, 3, 1, true };
         case Row::PerfPanelLayout:  return { 0, 1, 1, true };
         case Row::PerfPanelOpacity: return { 0, 2, 1, false };
+        case Row::MetalHud:         return { 0, 1, 1, true };
         // Degrees from the game's own camera (part 61).
         case Row::FieldOfView:      return { -10, 30, 1, false };
         // The RT values REPLACE the raster shadow (part 64) and are parked: without a
@@ -144,10 +148,12 @@ int Get(Row r, const Machine& m)
         case Row::VSync:            return Settings_VSync() ? 1 : 0;
         case Row::PadLayout:        return int(Settings_PadLayout());
         case Row::Subtitles:        return LanguageIndex(Settings_Language());
+        case Row::QuickCamera:      return Settings_QuickCamera() ? 1 : 0;
         case Row::PerfPanel:        return Settings_PerfPanel() ? 1 : 0;
         case Row::PerfPanelCorner:  return int(Settings_PerfPanelCorner());
         case Row::PerfPanelLayout:  return Settings_PerfPanelWide() ? 1 : 0;
         case Row::PerfPanelOpacity: return OpacityIndex(Settings_PerfPanelOpacity());
+        case Row::MetalHud:         return Settings_MetalHud() ? 1 : 0;
         case Row::FieldOfView:      return Settings_Fov();
         // A file that still carries an RT choice shows its raster tier while the RT
         // values are not offered; the stored choice is left alone.
@@ -169,10 +175,12 @@ void Set(Row r, int v)
         case Row::VSync:            Settings_SetVSync(v != 0); break;
         case Row::PadLayout:        Settings_SetPadLayout(CzPadLayout(v)); break;
         case Row::Subtitles:        Settings_SetLanguage(kLanguageIds[v]); break;
+        case Row::QuickCamera:      Settings_SetQuickCamera(v != 0); break;
         case Row::PerfPanel:        Settings_SetPerfPanel(v != 0); break;
         case Row::PerfPanelCorner:  Settings_SetPerfPanelCorner(CzPanelCorner(v)); break;
         case Row::PerfPanelLayout:  Settings_SetPerfPanelWide(v != 0); break;
         case Row::PerfPanelOpacity: Settings_SetPerfPanelOpacity(kPerfPanelOpacity[v]); break;
+        case Row::MetalHud:         Settings_SetMetalHud(v != 0); break;
         case Row::FieldOfView:      Settings_SetFov(v); break;
         case Row::Shadows:          Settings_SetShadowRow(v); break;
         case Row::ShadowBias:       Settings_SetShadowBiasX100(v); break;
@@ -192,10 +200,12 @@ int Default(Row r)
         case Row::VSync:            return d.vsync ? 1 : 0;
         case Row::PadLayout:        return int(d.padLayout);
         case Row::Subtitles:        return LanguageIndex(d.language);
+        case Row::QuickCamera:      return d.quickCamera ? 1 : 0;
         case Row::PerfPanel:        return d.perfPanel ? 1 : 0;
         case Row::PerfPanelCorner:  return int(d.perfPanelCorner);
         case Row::PerfPanelLayout:  return d.perfPanelWide ? 1 : 0;
         case Row::PerfPanelOpacity: return OpacityIndex(d.perfPanelOpacity);
+        case Row::MetalHud:         return d.metalHud ? 1 : 0;
         case Row::FieldOfView:      return d.fov;
         case Row::Shadows:          return d.shadowTier;
         case Row::ShadowBias:       return d.shadowBiasX100;
@@ -217,7 +227,9 @@ std::string Text(Row r, int v)
     {
         case Row::DisplayMode: return Settings_DisplayModeName(CzDisplayMode(v));
         case Row::VSync:
-        case Row::PerfPanel: return UiText(v ? UiStr::On : UiStr::Off);
+        case Row::PerfPanel:
+        case Row::QuickCamera:
+        case Row::MetalHud: return UiText(v ? UiStr::On : UiStr::Off);
         case Row::PerfPanelCorner: return UiText(kCorner[std::clamp(v, 0, 3)]);
         case Row::PerfPanelLayout: return UiText(v ? UiStr::Horizontal : UiStr::Vertical);
         case Row::PerfPanelOpacity:
@@ -404,6 +416,8 @@ UiStr LabelOf(Row r)
         case Row::PerfPanelCorner:  return UiStr::PerfPanelCorner;
         case Row::PerfPanelLayout:  return UiStr::PerfPanelLayout;
         case Row::PerfPanelOpacity: return UiStr::PerfPanelOpacity;
+        case Row::QuickCamera:      return UiStr::QuickCamera;
+        case Row::MetalHud:         return UiStr::MetalHud;
         default:                    return UiStr::ZombieDetail;
     }
 }
@@ -427,6 +441,8 @@ UiStr HelpOf(Row r)
         case Row::PerfPanelCorner:  return UiStr::HelpPerfPanelCorner;
         case Row::PerfPanelLayout:  return UiStr::HelpPerfPanelLayout;
         case Row::PerfPanelOpacity: return UiStr::HelpPerfPanelOpacity;
+        case Row::QuickCamera:      return UiStr::HelpQuickCamera;
+        case Row::MetalHud:         return UiStr::HelpMetalHud;
         default:                    return UiStr::HelpZombieDetail;
     }
 }
@@ -474,14 +490,15 @@ const char* RowName(Row r)
     static constexpr const char* kNames[] = {
         "resolution", "display mode", "vsync", "frame cap", "field of view",
         "shadows", "shadow bias", "msaa", "zombie detail",
-        "controller layout", "mouse sensitivity", "subtitles",
-        "performance panel", "panel position", "panel layout", "panel opacity", "the tabs"
+        "controller layout", "mouse sensitivity", "quick camera", "subtitles",
+        "performance panel", "panel position", "panel layout", "panel opacity",
+        "metal overlay", "the tabs"
     };
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == size_t(Row::Count) + 1);
     return kNames[size_t(r)];
 }
 
-std::vector<Row> Rows(Tab tab, const Machine&)
+std::vector<Row> Rows(Tab tab, const Machine& m)
 {
     switch (tab)
     {
@@ -491,8 +508,14 @@ std::vector<Row> Rows(Tab tab, const Machine&)
         case Tab::Graphics:
             return { Row::Shadows, Row::ShadowBias, Row::Msaa, Row::ZombieDetail };
         default:
-            return { Row::PadLayout, Row::MouseSensitivity, Row::Subtitles, Row::PerfPanel,
-                     Row::PerfPanelCorner, Row::PerfPanelLayout, Row::PerfPanelOpacity };
+        {
+            std::vector<Row> rows = { Row::PadLayout, Row::MouseSensitivity, Row::QuickCamera,
+                                      Row::Subtitles, Row::PerfPanel, Row::PerfPanelCorner,
+                                      Row::PerfPanelLayout, Row::PerfPanelOpacity };
+            if (m.metalHud)
+                rows.push_back(Row::MetalHud);
+            return rows;
+        }
     }
 }
 
@@ -678,6 +701,19 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
         default: break;
     }
     return out;
+}
+
+Scale ScaleOf(Row r, const Machine& m)
+{
+    const Range g = RangeOf(r, m);
+    return { g.lo, g.hi, g.step, Get(r, m), PinOf(r) != nullptr };
+}
+std::string ValueText(Row r, int value) { return Text(r, value); }
+void PutValue(Row r, int value, const Machine& m)
+{
+    const Range g = RangeOf(r, m);
+    if (!PinOf(r))
+        Set(r, std::clamp(value, g.lo, g.hi));
 }
 
 bool Repeats(Row r, const Machine& m)

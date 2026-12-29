@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <tuple>
+#include <utility>
 
 namespace
 {
@@ -66,6 +68,7 @@ struct State
                                 // (mouse_cam retired 2026-09-05: the mouse camera
                                 //  is always on, so there is no longer a toggle to
                                 //  store — see window.cpp's wantRel.)
+    bool quickCamera = false;   // the stick camera at any frame rate as quick as at 60 fps
     int language = 1;           // Xbox console-language ID (1=en 2=ja 4=fr 5=es
                                 // 6=it 7=ko — the six PROSE banks the disc carries;
                                 // str_id/str_lg are not languages). Read ONCE at
@@ -77,6 +80,16 @@ struct State
     CzPanelCorner perfPanelCorner = CzPanelCorner::BottomLeft;   // top left is the health bar
     bool perfPanelWide = true;
     int perfPanelOpacity = 100;
+    bool metalHud = false;      // macOS: Apple's own overlay
+    // Every field, for the live panel's unsaved values (SaveLocked). A new one goes here too.
+    auto All()
+    {
+        return std::tie(displayMode, resW, resH, renderScale, vsync, shadowTier,
+                        msaa, fpsCap, fov, aspect, rtShadows, crowdLodX10,
+                        shadowBiasX100, mouseSens, quickCamera, language, padLayout,
+                        perfPanel, perfPanelCorner, perfPanelWide, perfPanelOpacity,
+                        metalHud);
+    }
 };
 
 // The frame cap: 0 (OFF) or 20..500 fps. The menu offers the caps this screen's refresh
@@ -96,9 +109,31 @@ std::string g_path;
 // thread runs the menu verb, consumed by the window thread's loop.
 std::atomic<int> g_pendingDisplayMode{ -1 };
 
+// VALUES THAT ARE IN FORCE BUT NOT IN THE FILE (Settings_Unsaved, settings.h). Once the live
+// panel has set one, the file has contents of its own, `g_file`, and an ordinary save adds to
+// it only what changed since the save before: the player's F6 must not carry the panel's
+// values to disk with it. A run that never uses the panel never sets `g_split`.
+bool g_split = false;
+State g_file, g_last;
+thread_local int t_unsaved = 0;
+
+template <size_t... I>
+void TakeChanges(State& to, State& from, State& since, std::index_sequence<I...>)
+{
+    auto t = to.All(), f = from.All(), s = since.All();
+    ((std::get<I>(f) != std::get<I>(s) ? void(std::get<I>(t) = std::get<I>(f)) : void()), ...);
+}
+
 void SaveLocked()
 {
-    if (g_path.empty())
+    if (g_split)
+    {
+        if (!t_unsaved)
+            TakeChanges(g_file, g_state, g_last,
+                        std::make_index_sequence<std::tuple_size_v<decltype(g_file.All())>>{});
+        g_last = g_state;
+    }
+    if (t_unsaved || g_path.empty())
         return;
     FILE* f = fopen(g_path.c_str(), "w");
     if (!f)
@@ -109,6 +144,7 @@ void SaveLocked()
                         "a restart\n", g_path.c_str());
         return;
     }
+    const State& now = g_split ? g_file : g_state;
     fprintf(f,
             "# Dead Rising 2: Case West recomp — graphics settings.\n"
             "# Written by the in-game PC Settings screen; safe to edit by hand.\n"
@@ -127,20 +163,22 @@ void SaveLocked()
             "crowd_lod_x10=%d\n"  // ZOMBIE DETAIL in tenths: 5..50 step 5, 20 = 2.0
             "shadow_bias_x100=%d\n" // SHADOW BIAS in hundredths: 25..100 step 25, 100 = OG
             "mouse_sens=%d\n"     // 1..10
+            "quick_camera=%d\n"   // 1 = the stick camera follows as quickly as at 60 fps
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
             "controller_layout=%d\n" // 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo
             "perf_panel=%d\n"       // 1 = the frame graph and the CPU/GPU readings (F6)
             "perf_panel_corner=%d\n" // 0 top left, 1 top right, 2 bottom left, 3 bottom right
             "perf_panel_wide=%d\n"   // 1 = the readings beside the graph, 0 = under it
-            "perf_panel_opacity=%d\n", // its background: 50, 70 or 100 percent
-            int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
-            g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
-            g_state.fov, g_state.aspect, g_state.rtShadows, g_state.crowdLodX10,
-            g_state.shadowBiasX100,
-            g_state.mouseSens,
-            g_state.language, int(g_state.padLayout), g_state.perfPanel ? 1 : 0,
-            int(g_state.perfPanelCorner), g_state.perfPanelWide ? 1 : 0,
-            g_state.perfPanelOpacity);
+            "perf_panel_opacity=%d\n" // its background: 50, 70 or 100 percent
+            "metal_hud=%d\n",      // macOS: 1 = Apple's Metal overlay
+            int(now.displayMode), now.resW, now.resH, now.renderScale,
+            now.vsync ? 1 : 0, now.shadowTier, now.msaa, now.fpsCap,
+            now.fov, now.aspect, now.rtShadows, now.crowdLodX10,
+            now.shadowBiasX100,
+            now.mouseSens, now.quickCamera ? 1 : 0,
+            now.language, int(now.padLayout), now.perfPanel ? 1 : 0,
+            int(now.perfPanelCorner), now.perfPanelWide ? 1 : 0,
+            now.perfPanelOpacity, now.metalHud ? 1 : 0);
     fclose(f);
 }
 
@@ -154,6 +192,7 @@ void Settings_Load(const std::string& path)
     if (getenv("CW_TEST_PANEL"))
         Settings_SetOverlayVisible(true);
     std::lock_guard<std::mutex> lock(g_mutex);
+    g_split = false;
     // CW_SETTINGS_FILE=path: read AND write this file instead of the player's. A
     // measurement arm: A/B runs need fixed settings (VSync, MSAA, detail), and
     // editing the player's own file for them and restoring it after is how a
@@ -233,6 +272,8 @@ void Settings_Load(const std::string& path)
         // gets — no branch, so it falls through to the trailing "unknown key".
         else if (!strcmp(key, "mouse_sens") && v >= 1 && v <= 10)
             g_state.mouseSens = int(v);
+        else if (!strcmp(key, "quick_camera"))
+            g_state.quickCamera = v != 0;
         else if (!strcmp(key, "controller_layout") && v >= 0 && v <= 3)
             g_state.padLayout = CzPadLayout(v);
         else if (!strcmp(key, "perf_panel"))
@@ -241,6 +282,8 @@ void Settings_Load(const std::string& path)
             g_state.perfPanelCorner = CzPanelCorner(v);
         else if (!strcmp(key, "perf_panel_wide"))
             g_state.perfPanelWide = v != 0;
+        else if (!strcmp(key, "metal_hud"))
+            g_state.metalHud = v != 0;
         else if (!strcmp(key, "perf_panel_opacity"))
         {
             // Another value could be shown but not stepped to, so it is refused.
@@ -339,6 +382,44 @@ void Settings_Save()
     SaveLocked();
 }
 
+Settings_Unsaved::Settings_Unsaved()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_split)
+    {
+        g_split = true;
+        g_file = g_last = g_state;
+    }
+    ++t_unsaved;
+}
+Settings_Unsaved::~Settings_Unsaved() { --t_unsaved; }
+
+bool Settings_HasUnsaved()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_split && g_state.All() != g_file.All();
+}
+
+void Settings_KeepUnsaved()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_file = g_last = g_state;
+    SaveLocked();
+}
+
+void Settings_DropUnsaved()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_split)
+        g_state = g_last = g_file;
+}
+
+std::string Settings_Path()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_path;
+}
+
 CzDisplayMode Settings_DisplayMode()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -433,6 +514,19 @@ void Settings_SetMouseSens(int s)
     SaveLocked();
 }
 
+bool Settings_QuickCamera()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.quickCamera;
+}
+
+void Settings_SetQuickCamera(bool on)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.quickCamera = on;
+    SaveLocked();
+}
+
 int Settings_Language()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -514,6 +608,19 @@ void Settings_SetPerfPanelOpacity(int percent)
     SaveLocked();
 }
 
+bool Settings_MetalHud()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.metalHud;
+}
+
+void Settings_SetMetalHud(bool on)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.metalHud = on;
+    SaveLocked();
+}
+
 CzPadLayout Settings_PadLayout()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -548,8 +655,9 @@ CzSettingsDefaults Settings_Defaults()
 {
     const State d;
     return { d.displayMode, d.resW, d.resH, d.vsync, d.shadowTier, d.msaa, d.fpsCap, d.fov,
-             d.crowdLodX10, d.shadowBiasX100, d.mouseSens, d.language, d.padLayout,
-             d.perfPanel, d.perfPanelCorner, d.perfPanelWide, d.perfPanelOpacity };
+             d.crowdLodX10, d.shadowBiasX100, d.mouseSens, d.quickCamera, d.language,
+             d.padLayout, d.perfPanel, d.perfPanelCorner, d.perfPanelWide,
+             d.perfPanelOpacity, d.metalHud };
 }
 
 const uint32_t kStandardRes[][2] = {

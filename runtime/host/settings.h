@@ -41,6 +41,22 @@ void Settings_Load(const std::string& path);
 // crash between "changed in the menu" and "process exit" loses nothing.
 void Settings_Save();
 
+// FOR THE LIVE PANEL (host/live_panel.h): while one of these is alive, what THIS thread sets
+// takes effect and is not written to the file, not now and not by a later save of something
+// else. Keep writes those values too; Drop goes back to what the file holds, and the caller
+// tells the parts that need telling (the frame cap, the swapchain, the resolution).
+struct Settings_Unsaved
+{
+    Settings_Unsaved();
+    ~Settings_Unsaved();
+    Settings_Unsaved(const Settings_Unsaved&) = delete;
+    Settings_Unsaved& operator=(const Settings_Unsaved&) = delete;
+};
+bool Settings_HasUnsaved();
+void Settings_KeepUnsaved();
+void Settings_DropUnsaved();
+std::string Settings_Path();     // the file in use
+
 CzDisplayMode Settings_DisplayMode();
 uint32_t      Settings_RenderScale();   // LEGACY view of the internal res: round(H/720).
                                         // Kept for the shadow-tier footer and the parked
@@ -139,6 +155,12 @@ void Settings_SetFov(int deg);
 int  Settings_MouseSens();    // 1..10, default 5
 void Settings_SetMouseSens(int s);
 
+// QUICK CAMERA: the title turns the picture a fixed share of the way to where the stick points
+// each FRAME, so it trails twice as long at 30 fps as at 60. On, it never trails longer than at
+// 60 fps (cpu/input_latency.cpp). Off, the default, is the original.
+bool Settings_QuickCamera();
+void Settings_SetQuickCamera(bool on);
+
 // SUBTITLE/UI LANGUAGE (part 11, imported from Case Zero's part 99 and re-measured
 // on this image): the Xbox console-language ID both HLE sites (ExGetXConfigSetting
 // 3/9 and XGetLanguage) answer with. The disc ships six prose banks — 1=en 2=ja
@@ -169,6 +191,9 @@ void Settings_SetPerfPanelWide(bool wide);
 constexpr int kPerfPanelOpacity[] = { 50, 70, 100 };
 int Settings_PerfPanelOpacity();
 void Settings_SetPerfPanelOpacity(int percent);   // one of kPerfPanelOpacity
+// METAL OVERLAY, macOS only: Apple's own graph and GPU readings (host/metal_hud.h).
+bool Settings_MetalHud();
+void Settings_SetMetalHud(bool on);
 
 // CONTROLLER LAYOUT: whose names and shapes the button prompts carry. It never moves a
 // button: every pad is read by position (host/window.cpp, ReadPadsByPosition). AUTO takes
@@ -207,12 +232,15 @@ struct CzSettingsDefaults
     CzDisplayMode displayMode;
     uint32_t resW, resH;
     bool vsync;
-    int shadowTier, msaa, fpsCap, fov, crowdLodX10, shadowBiasX100, mouseSens, language;
+    int shadowTier, msaa, fpsCap, fov, crowdLodX10, shadowBiasX100, mouseSens;
+    bool quickCamera;
+    int language;
     CzPadLayout padLayout;
     bool perfPanel;
     CzPanelCorner perfPanelCorner;
     bool perfPanelWide;
     int perfPanelOpacity;
+    bool metalHud;
 };
 CzSettingsDefaults Settings_Defaults();
 
