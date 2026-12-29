@@ -1923,10 +1923,9 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
     // the whole scene read "not a scene transform" and the vertical view jumped by k and
     // back. The ratio is held to the same 0.002 around the shortened 9/16, so the lean
     // admits only a view built this way. CW_VK_XFORM_NO_LEAN=1 is the control arm.
-    // These figures are Case Zero's (01c3131); the squeezed camera was not captured here. Wider
-    // than 16:9 only, because 16:10 was to stay as it is.
+    // These figures are Case Zero's (01c3131); the squeezed camera was not captured here.
     static const bool noLean = EnvOn("CW_VK_XFORM_NO_LEAN");
-    const float leanMax = noLean || !WideMode() ? 0.01f : 0.35f;
+    const float leanMax = noLean ? 0.01f : 0.35f;
     const float lean = dot3(1, 3) / n1;
     if (std::fabs(lean) > leanMax)
         return 0;
@@ -1939,15 +1938,15 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
     // CASE WEST'S DEPTH IS REVERSED (near 1, far 0), and Case Zero's is not. The raw projection
     // here has p22 = -0.0001 and p23 = +0.1, so f is about 0 and the test for 1 below refused
     // every world draw of this title: 0 composites in a cutscene and in play. The game's own
-    // camera was widened for culling (cpu/camera_fov.cpp) and never narrowed back here, so a wide
-    // screen showed the world stretched sideways. What identifies the reversed row is the sign
-    // of p23, which is row2.w once row3's share is taken out.
+    // camera was widened for culling (cpu/camera_fov.cpp) and never narrowed back here, so the
+    // world was stretched sideways on a wide screen and upwards at 16:10. What identifies the
+    // reversed row is the sign of p23, which is row2.w once row3's share is taken out.
     //
-    // ONLY ON A WIDE SURFACE. 16:10 has the same defect and was to stay as it is; at 16:9 the
-    // patch does not run. CW_VK_XFORM_NO_REVERSED=1 is the control arm.
+    // NOT AT 16:9, where the patch does not run and nothing is to change. CW_VK_XFORM_NO_REVERSED=1
+    // is the control arm.
     static const bool noReversed = EnvOn("CW_VK_XFORM_NO_REVERSED");
     const bool reversed = std::fabs(f) < 0.01f && m[11] - f * m[15] > 0.0f && !noReversed &&
-                          WideMode();
+                          AspectPatchActive();
     if (!reversed && (f < 0.9f || f > 1.1f))
         return 0;
     for (int i = 0; i < 3; i++)
@@ -1977,17 +1976,16 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
 // component included — row1 = B * v1-with-translation).
 //
 // NARROW MODE (part 108, 16:10 — the Steam Deck's own panel) IS THE SAME DESIGN WITH
-// THE AXES SWAPPED, and k < 1 there. (On Case West only its raw half runs: the world is not
-// recognised at 16:10, see SceneXformForm.) RAW form: MULTIPLY B (the y scale) by k — the
+// THE AXES SWAPPED, and k < 1 there. RAW form: MULTIPLY B (the y scale) by k — the
 // 16:9 frame occupies the central 9/10 of the height at full width, so the UI is
 // letterboxed rather than cropped at the flanks, and a frontend scene reveals a band
 // at top and bottom the way wide mode reveals the flanks. COMPOSITE form: DIVIDE ROW0
 // BY k (narrow the horizontal back) — the game-side substitution widens the roaming
 // camera by 1/k in tan space, so the horizontal returns to the 16:9 fov and the
 // vertical keeps the extra 1/k: a vert-plus picture whose visible region the game's
-// widened frustum covers exactly. Cameras that are NOT widened (cutscenes) come out as
-// a constant-VERTICAL crop, again inside their own 16:9 frustum. Proportions are
-// aspect-correct either way: on a W x H surface with a 16:9 projection the picture is
+// widened frustum covers exactly. Cameras that are NOT widened come out as
+// a constant-VERTICAL crop, again inside their own 16:9 frustum (cutscenes: g_cineFraming).
+// Proportions are aspect-correct either way: on a W x H surface with a 16:9 projection the picture is
 // stretched vertically by 1/k, and scaling x by 1/k or y by k both undo it.
 inline int PatchWideProjection(uint32_t* c, bool cover = false)
 {
@@ -22972,9 +22970,8 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
     // byte for byte, because it is both the control arm and, since part 74, the default.
     const bool shaderKeyed = !ConstGatherOff();
     // The projection patch depends on the target's shape (OwnShapeTarget), which is not a
-    // constant and so does not move the version: it is part of the key. Only on a wide surface:
-    // Case Zero asks at 16:10 too, and here that mode was to stay as it is.
-    const bool ownShape = WideMode() && OwnShapeTarget(regs);
+    // constant and so does not move the version: it is part of the key.
+    const bool ownShape = AspectPatchActive() && OwnShapeTarget(regs);
     const bool vsSame = memoOn && R->constMemoVsValid &&
                         R->constMemoVsOwnShape == ownShape &&
                         R->constMemoVsVersion == vsVersion &&
@@ -24848,7 +24845,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                         COUNT("draw: user clip plane compensated for the fov slider");
                     }
                     // A raw projection that the patch left alone (its form 3) keeps its planes.
-                    const bool kept = WideMode() && ucpForm == 1 &&
+                    const bool kept = AspectPatchActive() && ucpForm == 1 &&
                         (OwnShapeTarget(regs) ||
                          (!NoWideFill() &&
                           CoverQuadWindow(&regs[xenos::kAluConstantBase + memoVsBase * 4])));
@@ -24865,7 +24862,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                         COUNT("draw: user clip plane compensated for the wide "
                               "projection");
                     }
-                    else if (NarrowMode())
+                    else if (NarrowMode() && !kept)
                     {
                         // The axes swapped (part 108): raw form scales oPos.y by k
                         // -> plane.y by 1/k; composite scales oPos.x by 1/k ->
