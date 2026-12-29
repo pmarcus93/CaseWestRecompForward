@@ -367,6 +367,7 @@ add_executable(cw_runtime
     cpu/pc_options_cw.cpp            # the Visuals panel's guest-side half (Case Zero part 60, default path only)
     cpu/input_latency.cpp            # when the title reads the controller (Case Zero v1.6.0)
     cpu/input_timer_guest.cpp        # the input delay timer: its Case West addresses
+    cpu/cinematic_state.cpp          # is a cutscene playing in the game, for the ultrawide framing
     cpu/live_values.cpp              # the title's named values, for the live panel
     cpu/live_zone.cpp                # which zone the player is in, for the live panel
     cpu/hitch_recorder.cpp           # the title's own frame timings, for the Hitches tab

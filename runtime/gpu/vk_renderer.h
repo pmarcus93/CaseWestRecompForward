@@ -130,6 +130,13 @@ int VkRenderer_RtUnavailableReason();
 // own 16:9 CULLING frustum covers the 21:9 view, and the renderer narrows the
 // projection back vertically. Depends only on settings/env, safe before init.
 float VkRenderer_WideFovFactor();
+// Cutscenes at a resolution wider than 16:9: true (the default) fills the width with what the
+// scene has beyond its authored frame, false shows that frame alone between black bars.
+// The projection is the same for both. For this run only; acts at the next frame. Any thread.
+bool VkRenderer_WiderThan169();     // the resolution in force, whatever the settings say
+bool VkRenderer_CutscenePinned();   // CW_VK_CINE_BARS or CW_VK_NO_CINE_FRAMING decides, not the call below
+bool VkRenderer_CutsceneWide();
+void VkRenderer_SetCutsceneWide(bool wide);
 // Frames in flight. The live panel can change them during the run: the count asked for, the
 // most there can be (1 = an instrument holds it), and a change, applied at the next frame
 // boundary. Callable from any thread; 0 before init.

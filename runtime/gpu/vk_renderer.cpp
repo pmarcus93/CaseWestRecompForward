@@ -1,6 +1,7 @@
 #include "vk_renderer.h"
 #include "../cpu/fence_wait.h"
 #include "../cpu/ab_arm.h"
+#include "../cpu/cinematic_state.h"
 
 #include "guard_fold.h"
 #include "image_blocks.h"
@@ -1695,8 +1696,42 @@ inline bool NarrowMode()
     InternalRes(w, h);
     return uint64_t(w) * 9 < uint64_t(h) * 16;
 }
-// 0 = 16:9, 1 = wide, 2 = narrow — the patch memo's key byte and every gate below.
-inline uint8_t AspectPatchMode() { return WideMode() ? 1 : NarrowMode() ? 2 : 0; }
+
+// CUTSCENES ARE FRAMED AT 16:9 (Case Zero 5f954e1 and 1b1d789). The text below is about a
+// wide surface. At 16:10 the axes swap: the narrow patch would cut a tenth of a cutscene's
+// width, so the frame keeps its full width instead and the scene continues above and below
+// it. That half is Case West's own; Case Zero crops there. It has no bars.
+//
+// A cutscene's camera is authored for 16:9 and, unlike the roaming camera, is not widened
+// by cpu/camera_fov.cpp. The wide patch keeps the horizontal of a composite and narrows
+// the vertical, which for that camera cut about a quarter of the picture's height: every
+// cutscene looked zoomed in on an ultrawide screen. So while an EXCLUSIVE cinematic runs
+// the composite takes the raw form's treatment instead (x divided by k). The authored
+// frame then fills the central 16:9 of the surface at full height, where the UI already
+// is, and the sides hold what the scene has beyond it.
+//
+// THE SIDES ARE SHOWN BY DEFAULT, or cropped at the present to leave black bars
+// (VkRenderer_SetCutsceneWide, the live panel's "Ultrawide cutscenes"). The projection is the same
+// either way, so the two can be switched in the middle of a shot. What the sides can lack:
+// the title culls to its own 16:9 frustum, and the scene was staged for that frame.
+//
+// Two flags, because the swap that ends frame N also begins frame N+1: `g_cineFraming` is
+// the frame being recorded, `g_cineFramingPresent` the one being presented. Both belong to
+// the thread that makes the renderer calls. CW_VK_NO_CINE_FRAMING=1 is the control arm.
+bool g_cineFraming = false;
+bool g_cineFramingPresent = false;
+std::atomic<bool> g_cineWide{ true };   // any thread sets it, the swap reads it
+bool g_cineBarsPresent = false;         // the frame being presented is cropped to 16:9
+// CW_VK_CINE_FRAMING_TRACE=1: the first composite camera of each frame.
+float g_cineTraceB = 0.0f, g_cineTraceFwd[3] = {};
+uint32_t g_cineTraceN = 0;
+
+// 0 = 16:9, 1 = wide, 2 = narrow, 3 = wide showing a cutscene, 4 = narrow showing one — the
+// patch memo's key byte and every gate below.
+inline uint8_t AspectPatchMode()
+{
+    return WideMode() ? (g_cineFraming ? 3 : 1) : NarrowMode() ? (g_cineFraming ? 4 : 2) : 0;
+}
 inline bool AspectPatchActive() { return AspectPatchMode() != 0; }
 // The horizontal fov factor the wide frame carries relative to 16:9 at the same
 // height: k = (W/1280) / (H/720) = 9W/16H. 1.0 at 16:9 by construction; BELOW 1 in
@@ -1708,6 +1743,21 @@ inline float WideFovFactor()
     return (9.0f * float(w)) / (16.0f * float(h));
 }
 
+// The part of a presented frame the player sees: all of it, or the central 16:9 for a
+// cutscene shown with bars (see g_cineFraming). `w` x `h` is whatever image is being
+// shown — the internal resolution, or MetalFX's output, which has the same shape.
+inline void PresentedColumns(uint32_t w, uint32_t h, uint32_t& x, uint32_t& cw)
+{
+    x = 0;
+    cw = w;
+    if (!g_cineBarsPresent)
+        return;
+    const uint32_t c = uint32_t(uint64_t(h) * 16 / 9) & ~1u;
+    if (!c || c >= w)
+        return;
+    x = (w - c) / 2;
+    cw = c;
+}
 
 // THE ENGINE'S FULL-SCREEN "COVER" QUAD, recognized in the UI sprite's own model
 // transform at c8/c9 (part 121).
@@ -1770,6 +1820,26 @@ inline bool NoWideFill()
     return o;
 }
 
+// A PICTURE WITH A SHAPE OF ITS OWN: a draw whose viewport is not 16:9. The title draws the
+// clock of Chuck's watch with the UI projection into a 128x128 target and puts the result on
+// the watch as a texture. That target does not widen with the surface, so correcting the
+// projection there squeezed the clock and left dark strips beside it (21:9: x scaled by 1/k).
+// Such a draw keeps its projection. The screen's own UI has a 1280x720 viewport; a draw with
+// the viewport transform off carries a stale one, so it is not asked. This cannot see a
+// separate target that is itself 16:9. CW_VK_WIDE_ALL_TARGETS=1 is the control arm.
+inline bool OwnShapeTarget(const uint32_t* regs)
+{
+    static const bool off = EnvOn("CW_VK_WIDE_ALL_TARGETS");
+    if (off || (regs[xenos::kPaClVteCntl] & 5) != 5)   // the x and y scales are in use
+        return false;
+    float x, y;
+    memcpy(&x, regs + xenos::kPaClVportXScale, 4);
+    memcpy(&y, regs + xenos::kPaClVportYScale, 4);
+    x = std::fabs(x) * 9.0f;
+    y = std::fabs(y) * 16.0f;
+    return std::fabs(x - y) > 0.02f * y;
+}
+
 // THE 16:9 SCENE PROJECTION, recognized structurally in a VS constant window's c0..c3.
 // The shape is the one part 58's pose work measured (tools/pose_read.py,
 // clip_plane_space.py): row 3 exactly (0,0,1,0) — w_clip = z_view, a perspective —
@@ -1805,7 +1875,8 @@ inline bool Is169Perspective(const uint32_t* c)
 //   row2 = p22 * v2 + p23 * (0,0,0,1)                    -> row2.xyz ~ 1.0001*row3.xyz
 //   row3 = v2            (unit; w_clip = z_view)
 // so: unit row3, ||row0||/||row1|| = 9/16 exactly, rows 0/1 orthogonal to row3, and
-// row2.xyz proportional to row3.xyz with factor ~zf/(zf-zn) ~ 1. The shadow orthos
+// row2.xyz proportional to row3.xyz with factor ~zf/(zf-zn) ~ 1 — that is Case Zero's
+// depth; Case West's is reversed and the factor is ~0 (see the test). The shadow orthos
 // and skinning affines fail on row3 = (0,0,0,1) (zero xyz norm) and the six cube
 // face cameras fail on ratio 1:1 — measured in the same dump, entries 2-6/8-14.
 // A_eff/B_eff vary per composite (the game applies a uniform xy zoom on top of the
@@ -1844,15 +1915,42 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
     const float n0 = std::sqrt(dot3(0, 0)), n1 = std::sqrt(dot3(1, 1));
     if (!(n0 > 0.0f) || !(n1 > 0.0f))
         return 0;
-    if (std::fabs(n0 / n1 - 0.5625f) > 0.002f)   // 9/16; cube faces read 1.0
+    // THE UP ROW MAY LEAN TOWARDS THE VIEW ROW. While the roaming camera is squeezed (a turn
+    // beside the save bathroom's stall) the title builds its view from an up vector that is
+    // not perpendicular to the view direction, for 20 frames in the one captured, by up to
+    // 0.074. The right row is up x view, so it stays perpendicular and shortens by
+    // sqrt(1 - lean^2); every one of those frames fits that to five decimals. At a flat 0.01
+    // the whole scene read "not a scene transform" and the vertical view jumped by k and
+    // back. The ratio is held to the same 0.002 around the shortened 9/16, so the lean
+    // admits only a view built this way. CW_VK_XFORM_NO_LEAN=1 is the control arm.
+    // These figures are Case Zero's (01c3131); the squeezed camera was not captured here.
+    static const bool noLean = EnvOn("CW_VK_XFORM_NO_LEAN");
+    const float leanMax = noLean ? 0.01f : 0.35f;
+    const float lean = dot3(1, 3) / n1;
+    if (std::fabs(lean) > leanMax)
         return 0;
-    if (std::fabs(dot3(0, 3)) > 0.01f * n0 || std::fabs(dot3(1, 3)) > 0.01f * n1)
-        return 0;                                // rows 0/1 must be ⊥ the view row
-    const float f = dot3(2, 3);                  // row2.xyz = f * row3.xyz, f ~ p22
-    if (f < 0.9f || f > 1.1f)
+    const float ratio = leanMax > 0.01f ? 0.5625f * std::sqrt(1.0f - lean * lean) : 0.5625f;
+    if (std::fabs(n0 / n1 - ratio) > 0.002f)     // 9/16; cube faces read 1.0
+        return 0;
+    if (std::fabs(dot3(0, 3)) > 0.01f * n0)      // the right row must be ⊥ the view row
+        return 0;
+    const float f = dot3(2, 3);                  // row2.xyz = f * row3.xyz, f = p22
+    // CASE WEST'S DEPTH IS REVERSED (near 1, far 0), and Case Zero's is not. The raw projection
+    // here has p22 = -0.0001 and p23 = +0.1, so f is about 0 and the test for 1 below refused
+    // every world draw of this title: 0 composites in a cutscene and in play. The game's own
+    // camera was widened for culling (cpu/camera_fov.cpp) and never narrowed back here, so the
+    // world was stretched sideways on a wide screen and upwards at 16:10. What identifies the
+    // reversed row is the sign of p23, which is row2.w once row3's share is taken out.
+    //
+    // NOT AT 16:9, where the patch does not run and nothing is to change. CW_VK_XFORM_NO_REVERSED=1
+    // is the control arm.
+    static const bool noReversed = EnvOn("CW_VK_XFORM_NO_REVERSED");
+    const bool reversed = std::fabs(f) < 0.01f && m[11] - f * m[15] > 0.0f && !noReversed &&
+                          AspectPatchActive();
+    if (!reversed && (f < 0.9f || f > 1.1f))
         return 0;
     for (int i = 0; i < 3; i++)
-        if (std::fabs(m[8 + i] - f * m[12 + i]) > 0.01f)
+        if (std::fabs(m[8 + i] - f * m[12 + i]) > (reversed ? 0.001f : 0.01f))
             return 0;
     bEff = n1;
     return 2;
@@ -1871,10 +1969,10 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
 // OVER-WIDENS the roaming camera by k in tan space, so narrowing the vertical
 // back yields the same picture as before WITH the game's own 16:9 culling
 // frustum covering the whole 21:9 view (the operator's flank pop-in, twice
-// reported). Cameras that are NOT over-widened (cutscenes, minigames) come out
-// as a constant-horizontal 21:9 CROP — the standard cinematic treatment, and
-// crucially one whose visible region the game's frustum always covers, so the
-// pre-existing cutscene flank gap closes too. Row1 scales WHOLE (translation
+// reported). Cameras that are NOT over-widened (minigames, the main menu's
+// backdrop) come out as a constant-horizontal 21:9 CROP, whose visible region the
+// game's frustum always covers. In-game cutscenes used to be cropped this way too
+// and are framed at 16:9 now (g_cineFraming). Row1 scales WHOLE (translation
 // component included — row1 = B * v1-with-translation).
 //
 // NARROW MODE (part 108, 16:10 — the Steam Deck's own panel) IS THE SAME DESIGN WITH
@@ -1885,9 +1983,9 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
 // BY k (narrow the horizontal back) — the game-side substitution widens the roaming
 // camera by 1/k in tan space, so the horizontal returns to the 16:9 fov and the
 // vertical keeps the extra 1/k: a vert-plus picture whose visible region the game's
-// widened frustum covers exactly. Cameras that are NOT widened (cutscenes) come out as
-// a constant-VERTICAL crop, again inside their own 16:9 frustum. Proportions are
-// aspect-correct either way: on a W x H surface with a 16:9 projection the picture is
+// widened frustum covers exactly. Cameras that are NOT widened come out as
+// a constant-VERTICAL crop, again inside their own 16:9 frustum (cutscenes: g_cineFraming).
+// Proportions are aspect-correct either way: on a W x H surface with a 16:9 projection the picture is
 // stretched vertically by 1/k, and scaling x by 1/k or y by k both undo it.
 inline int PatchWideProjection(uint32_t* c, bool cover = false)
 {
@@ -1895,12 +1993,25 @@ inline int PatchWideProjection(uint32_t* c, bool cover = false)
     const int form = SceneXformForm(c, bEff);
     if (form == 0)
         return 0;
-    // A recognized RAW form that is the engine's full-screen cover quad keeps its
-    // own projection — see CoverQuadWindow. Form 3 so the counter can say so.
+    // A recognized RAW form that is the engine's full-screen cover quad, or that draws into
+    // a target with a shape of its own, keeps its own projection — see CoverQuadWindow and
+    // OwnShapeTarget. Form 3 so the counter can say so.
     if (cover && form == 1)
         return 3;
     const float k = WideFovFactor();
     const bool narrow = k < 1.0f;
+    if (form == 2 && g_cineFraming)
+    {
+        // A cutscene takes the raw form's treatment, on a whole row: wide divides row0 by
+        // k, narrow multiplies row1 by k. See g_cineFraming.
+        uint32_t* at = c + (narrow ? 4 : 0);
+        float r[4];
+        memcpy(r, at, sizeof r);
+        for (float& v : r)
+            v = narrow ? v * k : v / k;
+        memcpy(at, r, sizeof r);
+        return 4;
+    }
     if (form == 1)
     {
         // Raw: wide divides A (x scale, c[0]); narrow multiplies B (y scale, c[5]).
@@ -6055,6 +6166,7 @@ struct Renderer
     uint64_t constMemoPsVersion = 0;
     uint64_t constMemoFrame = ~0ull;
     uint32_t constMemoVsBase = 0;
+    bool constMemoVsOwnShape = false;
     uint32_t constMemoPsBase = 0;
     VkDeviceSize constMemoVsAt = 0;
     VkDeviceSize constMemoPsAt = 0;
@@ -18269,10 +18381,14 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
     // they exist, because a reused swapchain image still holds whatever was blitted
     // into it the last time around — including a stale frame from before a resize.
     static const bool stretchArm = EnvOn("CW_VK_STRETCH");
+    // A cutscene shown with bars presents its central 16:9, and the fit below turns that
+    // into side bars (or into the whole window, when the window itself is 16:9).
+    uint32_t srcX = 0, srcW = width;
+    PresentedColumns(width, height, srcX, srcW);
     int32_t fitX = 0, fitY = 0;
     uint32_t fitW = R->swap.width, fitH = R->swap.height;
     if (!stretchArm)
-        Host_AspectFitRect(width, height, R->swap.width, R->swap.height, fitX, fitY,
+        Host_AspectFitRect(srcW, height, R->swap.width, R->swap.height, fitX, fitY,
                            fitW, fitH);
     const bool hasBars =
         fitX != 0 || fitY != 0 || fitW != R->swap.width || fitH != R->swap.height;
@@ -18300,7 +18416,8 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
     }
     VkImageBlit blit{};
     blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-    blit.srcOffsets[1] = { int32_t(width), int32_t(height), 1 };
+    blit.srcOffsets[0] = { int32_t(srcX), 0, 0 };
+    blit.srcOffsets[1] = { int32_t(srcX + srcW), int32_t(height), 1 };
     blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
     blit.dstOffsets[0] = { fitX, fitY, 0 };
     blit.dstOffsets[1] = { fitX + int32_t(fitW), fitY + int32_t(fitH), 1 };
@@ -22852,7 +22969,11 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
     // key stays exactly as it was — that path has to remain the pre-part-72 renderer
     // byte for byte, because it is both the control arm and, since part 74, the default.
     const bool shaderKeyed = !ConstGatherOff();
+    // The projection patch depends on the target's shape (OwnShapeTarget), which is not a
+    // constant and so does not move the version: it is part of the key.
+    const bool ownShape = AspectPatchActive() && OwnShapeTarget(regs);
     const bool vsSame = memoOn && R->constMemoVsValid &&
+                        R->constMemoVsOwnShape == ownShape &&
                         R->constMemoVsVersion == vsVersion &&
                         R->constMemoVsBase == memoVsBase &&
                         (!shaderKeyed || R->constMemoVsFor == &vs);
@@ -23094,12 +23215,22 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             int fovForm = 0, wideForm = 0;
             bool memoServed = false;
             const float fovNow = FovHalfRadThisFrame();
-            const uint8_t wideNow = AspectPatchMode();   // 0 / 1 wide / 2 narrow
+            const uint8_t wideNow = AspectPatchMode();
+            static const bool cineTrace = EnvOn("CW_VK_CINE_FRAMING_TRACE");
+            if (cineTrace)
+            {
+                float b;
+                if (SceneXformForm(vsSrc, b) == 2 && g_cineTraceN++ == 0)
+                {
+                    g_cineTraceB = b;
+                    memcpy(g_cineTraceFwd, vsSrc + 12, sizeof g_cineTraceFwd);
+                }
+            }
             // Is this window the engine's full-screen cover quad? Read from the REGISTER
             // FILE, which is ordinary cached memory — the arena copy is write-combined
             // and reading it is what part 75 removed from this path.
             const uint8_t coverNow =
-                (wideNow && !NoWideFill() && CoverQuadWindow(vsSrc)) ? 1 : 0;
+                (wideNow && (ownShape || (!NoWideFill() && CoverQuadWindow(vsSrc)))) ? 1 : 0;
             if (!patchInPlace && !NoPatchMemo())
             {
                 for (int way = 0; way < 4; ++way)
@@ -23201,8 +23332,14 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                     else
                         COUNT("draw: COMPOSITE viewproj widened to 21:9");
                     break;
+                case 4:
+                    COUNT("draw: COMPOSITE viewproj framed at 16:9 (cutscene)");
+                    break;
                 case 3:
-                    COUNT("draw: full-screen FILL left at its own scale (part 121)");
+                    if (ownShape)
+                        COUNT("draw: raw projection left alone (target is not 16:9)");
+                    else
+                        COUNT("draw: full-screen FILL left at its own scale (part 121)");
                     break;
             }
 
@@ -23249,6 +23386,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             }
             _pcpatch.Close();
             R->constMemoVsFor = &vs;
+            R->constMemoVsOwnShape = ownShape;
             R->constMemoVsValid = true;
             R->constMemoVsVersion = vsVersion;
             R->constMemoVsBase = vsBase;
@@ -23285,7 +23423,8 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             PatchFovProjection(scratch.data(), FovHalfRadThisFrame());
             if (AspectPatchActive())
                 PatchWideProjection(scratch.data(),
-                                    !NoWideFill() && CoverQuadWindow(scratch.data()));
+                                    ownShape || (!NoWideFill() &&
+                                                 CoverQuadWindow(scratch.data())));
             ApplyShadowBias(scratch.data() + 256 * 4, scratch.data() + 256 * 4, ps);
             if (g_constMemoVerifyPoison)
             {
@@ -24705,24 +24844,30 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                         p[1] /= r;
                         COUNT("draw: user clip plane compensated for the fov slider");
                     }
-                    if (WideMode())
+                    // A raw projection that the patch left alone (its form 3) keeps its planes.
+                    const bool kept = AspectPatchActive() && ucpForm == 1 &&
+                        (OwnShapeTarget(regs) ||
+                         (!NoWideFill() &&
+                          CoverQuadWindow(&regs[xenos::kAluConstantBase + memoVsBase * 4])));
+                    if (WideMode() && !kept)
                     {
                         // Mirrors the wide patch exactly (part 62 §6cu): raw form
                         // scales oPos.x by 1/k -> plane.x scales by k; composite
-                        // form scales oPos.y by k -> plane.y scales by 1/k.
-                        if (ucpForm == 1)
+                        // form scales oPos.y by k -> plane.y scales by 1/k. In a
+                        // cutscene both forms take the raw treatment.
+                        if (ucpForm == 1 || g_cineFraming)
                             p[0] *= WideFovFactor();
                         else
                             p[1] /= WideFovFactor();
                         COUNT("draw: user clip plane compensated for the wide "
                               "projection");
                     }
-                    else if (NarrowMode())
+                    else if (NarrowMode() && !kept)
                     {
                         // The axes swapped (part 108): raw form scales oPos.y by k
                         // -> plane.y by 1/k; composite scales oPos.x by 1/k ->
-                        // plane.x by k.
-                        if (ucpForm == 1)
+                        // plane.x by k. A cutscene: both as raw.
+                        if (ucpForm == 1 || g_cineFraming)
                             p[1] /= WideFovFactor();
                         else
                             p[0] *= WideFovFactor();
@@ -29097,6 +29242,33 @@ Image* Apply(Image& source, uint32_t w, uint32_t h)
 }
 } // namespace gammaramp
 
+// Once per swap: what was being recorded is now being presented, and the frame about to be
+// recorded asks the guest whether a cutscene is running. See g_cineFraming.
+void CineFraming_NextFrame(const uint8_t* base)
+{
+    static const bool off = EnvOn("CW_VK_NO_CINE_FRAMING");
+    static const bool trace = EnvOn("CW_VK_CINE_FRAMING_TRACE");
+    const bool shaped = WideMode() || NarrowMode();
+    const CinematicState state = shaped || trace ? Cinematic_Read(base) : CinematicState{};
+    const bool cine = shaped && Cinematic_InGameExclusive(state);
+    if (trace)
+    {
+        fprintf(stderr, "[cineframe] f=%llu cine-next=%d flow=%d cinematic=%08X exclusive=%d "
+                        "bEff=%.5f fwd=%.4f,%.4f,%.4f n=%u\n",
+                (unsigned long long)R->frame, int(cine), state.flow, state.running,
+                int(state.exclusive), g_cineTraceB, g_cineTraceFwd[0],
+                g_cineTraceFwd[1], g_cineTraceFwd[2], g_cineTraceN);
+        g_cineTraceN = 0;
+        g_cineTraceB = 0.0f;
+    }
+    g_cineFramingPresent = g_cineFraming;
+    // Read once a swap: the window blit and the host copy of one frame must agree.
+    static const bool bars = EnvOn("CW_VK_CINE_BARS");
+    g_cineBarsPresent =
+        g_cineFramingPresent && (bars || !g_cineWide.load(std::memory_order_relaxed));
+    g_cineFraming = cine && !off;
+}
+
 // The shared swap body — everything from "record the front buffer" to the frame
 // stats line. The PM4 feed calls it from the XE_SWAP packet, the D3D feed from the
 // Swap hook; the two callers gate on g_d3dMode so exactly one is live per run.
@@ -29110,6 +29282,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
     // than the wrong one.
     R->frontBuffer = frontBuffer;
     ++R->frame;
+    CineFraming_NextFrame(base);
     ab::g_frame.store(R->frame, std::memory_order_relaxed);
 
     // Part 98: land any background-built pipelines even when no draw is currently
@@ -29839,6 +30012,10 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
     // Into THIS SLOT's readback buffer, not a shared one: with a frame in flight the
     // window has not necessarily fetched the previous frame's pixels yet.
     FrameSlot& rec = R->frames[R->frameSlot];
+    // The host copy holds what the player sees, so the SDL present, the frame dumps and a
+    // bug report's screenshot all show a cutscene the way the window does.
+    uint32_t shownX = 0, shownW = width0;
+    PresentedColumns(width0, height0, shownX, shownW);
     if (doReadback)
     {
         // Part 76 split this off the always-on path; it survives whenever a picture
@@ -29853,7 +30030,8 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                 VK_IMAGE_ASPECT_COLOR_BIT);
         VkBufferImageCopy copy{};
         copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        copy.imageExtent = { width0, height0, 1 };
+        copy.imageOffset = { int32_t(shownX), 0, 0 };
+        copy.imageExtent = { shownW, height0, 1 };
         vkCmdCopyImageToBuffer(R->cmd, shown.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                rec.present.buffer, 1, &copy);
     }
@@ -29893,9 +30071,9 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
     rec.vertices = R->verticesThisFrame;
     rec.drawFingerprint = R->drawFingerprint;
     rec.cameraFingerprint = R->cameraFingerprint;
-    rec.width = width0;
+    rec.width = shownW;
     rec.height = height0;
-    rec.bytes = size_t(width0) * height0 * 4;
+    rec.bytes = size_t(shownW) * height0 * 4;
     rec.presentable = true;
     // Recorded with the pixels, and read at the retire below rather than re-deriving it.
     rec.hasPixels = doReadback;
@@ -32515,6 +32693,10 @@ void ApplyPendingRenderScale()
         return;
     }
     vkDeviceWaitIdle(R->device);
+    // The patch memo's key has the aspect's KIND, not its factor: from one ultrawide shape to
+    // another it would serve projections made for the old one.
+    for (PatchMemoEntry& e : g_patchMemoWays)
+        e.valid = 0;
 
     auto destroyImage = [&](Image& im) {
         if (im.view)
@@ -32751,6 +32933,27 @@ int VkRenderer_MsaaSamples()
 uint64_t VkRenderer_PresentRefreshNs()
 {
     return g_presentRefreshNs.load(std::memory_order_relaxed);
+}
+
+bool VkRenderer_WiderThan169()
+{
+    return WideMode();
+}
+
+bool VkRenderer_CutscenePinned()
+{
+    static const bool on = EnvOn("CW_VK_CINE_BARS") || EnvOn("CW_VK_NO_CINE_FRAMING");
+    return on;
+}
+
+bool VkRenderer_CutsceneWide()
+{
+    return g_cineWide.load(std::memory_order_relaxed);
+}
+
+void VkRenderer_SetCutsceneWide(bool wide)
+{
+    g_cineWide.store(wide, std::memory_order_relaxed);
 }
 
 float VkRenderer_WideFovFactor()

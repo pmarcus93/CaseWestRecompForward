@@ -88,7 +88,7 @@ Nothing can be judged without a working v1.1.2 build on this Mac first.
 | **1.3 Wrong texture on held items** | #12 | Falls on the 3 texture-path conflicts | Play with several held items. Case Zero never confirmed this in play either |
 | **1.4 Stretched zombie polygons** | #36 | Fixes caches that arrive with 2.2 and 2.3, so land it **with** them, not before | Crowd run with `CW_VK_VERIFY_STALE` |
 | **1.5 Mixed textures on held items** | #63 | A reused image is rebuilt when its number of mip levels changes. A different cause, which 1.3 does not cover. Needs 2.8 first | Forced reuse in a short run, on against off |
-| **1.6 Ultrawide picture: cutscenes, tight spaces, the watch** | `5f954e1`, `1b1d789`, `01c3131`, `d78c834` (v1.6.0) | Case Zero's cutscene framing helper sits in `speedrun_block.cpp`, which this port does not have; Case West has its own ultrawide path (`CW_VK_WIDE`, `CW_VK_WIDE_NUM`, §12) and its own guest addresses. The live-panel switch belongs with 8.4. Only two cutscenes were checked at 21:9 | A cutscene at 21:9 keeps its full height, with and without bars; watch face and tight-space view against 16:9 |
+| **1.6 Ultrawide picture: cutscenes, tight spaces, the watch** | `5f954e1`, `1b1d789`, `01c3131`, `d78c834` (v1.6.0) | Case Zero's cutscene framing helper sits in `speedrun_block.cpp`, which this port does not have; Case West has its own ultrawide path (`CW_VK_WIDE`, `CW_VK_WIDE_NUM`, §12) and its own guest addresses. The live-panel switch belongs with 8.4. Only two cutscenes were checked at 21:9 | A cutscene at 21:9 keeps its full height, with and without bars; watch face and tight-space view against 16:9. **Imported 2026-12-29 (§65)**, with the panel switch; a person has not checked it |
 
 ## Epic 2. Renderer and pump performance
 
@@ -304,7 +304,7 @@ smaller mod heap of #61 and the RecompLauncher support of #66.
 1.6, 2.11, 4.4, 4.5, 5.3, 6.6, 6.7, 8.3, 8.4, 9.5 and 9.6 were added on 2026-12-28, from Case Zero
 v1.5.1 and v1.6.0 (`7915d2a` onward; `7915d2a` itself is already imported here, §56). v1.5.1's
 `affee9f` Bluetooth rumble is also already imported (§45), and its `94bfe5d` requirements metadata is
-in 9.6; `27c5747` is in 9.2. None of these v1.6.0 additions has been imported here yet.
+in 9.6; `27c5747` is in 9.2. Of these, 1.6 was imported on 2026-12-29 (§65).
 
 Epic 3 comes after the renderer here, unlike in Case Zero, so that a wrong register shows up against
 a renderer that is already trusted. Parts of 5.1 arrive with 2.1, because #2 mixes them.
