@@ -5,11 +5,14 @@ Nothing is ported yet: this is the plan, with the checks that were run to write 
 
 - **Source:** Case Zero Recomp Forward, `a1feb9d..5afe659` (2026-10-19 to 2026-12-24, v1.2.0 and
   v1.3.0). `a1feb9d` is where that fork left the original project, and Case West had already
-  imported the original's applicable changes up to then (`imported-fixes.md` §15-§16).
-- **Since then:** Case Zero's `master` moved on to `81aaec0` (#42 to #47, 2026-12-25). Those changes are
-  placed below and marked with their commit. Work that is not on its `master` is not planned here.
+  imported the original's applicable changes up to then (`imported-fixes.md` §15-§16). The list was
+  extended through Case Zero v1.4.0-v1.5.0 on 2026-12-27, and through v1.5.1, v1.6.0 and `9782e37`
+  on 2026-12-28.
+- **Since then:** Case Zero's `master` moved on to `81aaec0` (#42 to #47, 2026-12-25), then to v1.6.0
+  (`85b8050`, 2026-12-28). Those changes are placed below and marked with their commit. Work that is
+  not on its `master` is not planned here.
 - **Target:** this repository, to be released as **Case West Recomp Forward**.
-- `#N` below is a pull request in `pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp`.
+- `#N` below is a pull request in `pmarcus93/CaseZeroRecompForward`.
 
 ## What was measured for this plan
 
@@ -85,6 +88,7 @@ Nothing can be judged without a working v1.1.2 build on this Mac first.
 | **1.3 Wrong texture on held items** | #12 | Falls on the 3 texture-path conflicts | Play with several held items. Case Zero never confirmed this in play either |
 | **1.4 Stretched zombie polygons** | #36 | Fixes caches that arrive with 2.2 and 2.3, so land it **with** them, not before | Crowd run with `CW_VK_VERIFY_STALE` |
 | **1.5 Mixed textures on held items** | #63 | A reused image is rebuilt when its number of mip levels changes. A different cause, which 1.3 does not cover. Needs 2.8 first | Forced reuse in a short run, on against off |
+| **1.6 Ultrawide picture: cutscenes, tight spaces, the watch** | `5f954e1`, `1b1d789`, `01c3131`, `d78c834` (v1.6.0) | Case Zero's cutscene framing helper sits in `speedrun_block.cpp`, which this port does not have; Case West has its own ultrawide path (`CW_VK_WIDE`, `CW_VK_WIDE_NUM`, §12) and its own guest addresses. The live-panel switch belongs with 8.4. Only two cutscenes were checked at 21:9 | A cutscene at 21:9 keeps its full height, with and without bars; watch face and tight-space view against 16:9 |
 
 ## Epic 2. Renderer and pump performance
 
@@ -102,6 +106,7 @@ In this order. Files merge cleanly unless noted.
 | **2.8 Limit on texture memory** | #58, with the `[mem]` line of #56 | Textures are never freed here, and a recycled slot does not give its memory back. No guest addresses |
 | **2.9 Fewer barriers for texture uploads** | #59 | One pair for a batch instead of one pair for each texture. Run it under the validation layer |
 | **2.10 Shorter waits for the audio thread** | part of #57 | Five guest addresses to derive here. The renderer wait in the same pull request needs its own study: two hooks have no match yet, and it must be combined by hand with §40 |
+| **2.11 Two frames in flight under a frame cap on macOS** | `9502879` (v1.6.0) | Case West currently defaults to three on macOS (`CW_VK_FRAMES_IN_FLIGHT`, §21). On macOS use two while a cap is set and three without one, following the cap during the run; a count set by hand stays. Existing `CW_VK_FRAMES_IN_FLIGHT` is the control | The `frames in flight` log at 30 and 60 fps and uncapped; frame times and press-to-display delay |
 
 *Done when* the crowd is faster than the 0.4 baseline on the same machine and the picture matches.
 
@@ -140,6 +145,20 @@ options-off build (`gen_ppc_options_off.sh`) behaves the same.
   then `VK_GOOGLE_display_timing`. Bring `present_pacing_test.cpp`.
 - **4.3 Caps the screen can show** (#23) and a live cap change (`b91025c`, hook `0x825BFEE8`).
   Bring `refresh_caps_test.cpp`.
+- **4.4 Shorter input delay under a frame cap, and the input delay timer** (`4c0c514`, `55c7c54`,
+  `c283ceb`, `2adcd07`, `3c6bc00`, `fee6c19`, v1.6.0). A development timer (`CW_INPUT_TIMER`, off
+  unless set) gives a press's four steps. The player-facing parts read the controller once more right
+  before the title takes its queue, and start the frame later so the cap's wait comes before the
+  input instead of after it, with exact timers and an even time step. Case Zero measured read to
+  submit falling from about 113 to 34 ms at 30 fps and 57 to 15 ms at 60 on an M4 Pro. Per-title
+  addresses: `runtime/cpu/input_timer_guest.cpp` (four functions) and `runtime/cpu/input_latency.cpp`
+  (`sub_82806600`, `sub_8246F9A8`, `0x82A570B0`), every one to find here; `host/input_timer.*` and
+  `host/frame_start.*` are shared. Owed: Windows, Linux, Steam Deck and a machine that cannot hold its cap.
+- **4.5 Quick camera** (`9562f1b`, v1.6.0). A new settings row, off by default (`CW_QUICK_CAMERA`
+  overrides). A frame longer than 1/60 s advances the title's 20%-per-frame stick smoothing as the
+  60 fps frames in it would. Measured 30 fps trail 133 to 59 ms; 60 unchanged. Same title camera
+  function and smoothing constant as 4.4; the hook is in `native_kbm.cpp`, where the address lives.
+  The mouse camera is left alone.
 
 *Done when* `title_bench.py` shows fewer uneven frames than the baseline at 60 fps.
 
@@ -150,6 +169,10 @@ options-off build (`gen_ppc_options_off.sh`) behaves the same.
   advice when graphics fail (`1a3920a`).
 - **5.2 MetalFX upscaling** (#2, #10): two new files, off by default. Take the end state, not the
   presets that #10 removed.
+- **5.3 Metal overlay setting on macOS** (`ba87328`, v1.6.0). A `METAL OVERLAY` row (`metal_hud` in
+  the settings file) and a box on the live panel toggle Apple's Metal HUD from the window thread;
+  off by default. `MTL_HUD_ENABLED` in the environment still decides and locks the row. Needs
+  `host/metal_hud_mac.mm` and the shared settings row (6.1). Not seen on a screen in Case Zero.
 
 ## Epic 6. One launcher and settings menu
 
@@ -171,6 +194,12 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   `overlay_gen.cpp`, and raise the generator version. First check that the game's code does not look the
   rows up by name, and whether the pause menu has an invite row. It has `Friends`, `LeaderBoards` and
   `Achievements`, and they go too (`patch_pause_menu.py`).
+- **6.6 Values in force without saving** (`ace5f2c`, v1.6.0). `Settings_Unsaved` lets the live panel
+  (8.4) put a value in force without writing the settings file; `settings_menu_test` covers it.
+- **6.7 Zombie detail starts at 1.0** (`9782e37`, v1.6.0). The original game's level on every
+  platform; a saved value is kept. Case West has the same setting at 2.0 on desktop and 1.0 under
+  `CW_DECK_DEFAULTS` (`runtime/host/settings.cpp`), so this is a default change here too and removes
+  the Deck special case.
 
 ## Epic 7. Controllers
 
@@ -192,6 +221,20 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 - **8.2 Diagnostics:** `CW_THREAD_COUNTERS` (#38), Apple crash call stacks (`f279895`),
   `CW_INPUT_TRACE`, `win_sample_thread.py`, `CW_SETTINGS_FILE`, `thread_counters_report.py`
   (`05865be`, #47). Compare the analysis tools with #42, whose fixes came from this port.
+- **8.3 The performance panel and live panel on Dear ImGui** (`941c2db`, `3b65227`, `8c3320b`,
+  `de2b383`, `4c34566`, `a47fd18`, v1.6.0). Vendor Dear ImGui 1.93.1 in its own namespace
+  (`runtime/thirdparty/imgui`, `cwimgui`; the overlay links another copy), add `gpu/imgui_layer.*`
+  to draw over the finished frame, redraw the F6 panel with it (larger readout, blue even frames,
+  red uneven, machine readings as icon boxes), and ship its font and stb notices in every package.
+  Replaces the project's own rectangles, 5x7 font and `panel_blend` shader. Measured 0.04-0.07 ms a
+  frame with no window; the old panel's drawing alone was 0.03 ms at 720p and 0.06 at 1080p.
+- **8.4 The live tuning panel** (`8eafd32`, `39b1da3`, `81029c6`, `8d89532`, `d8f8edf`, `95606c2`,
+  `42dee2b`, `d2ce0e0`, v1.6.0). Development only, off for players (`CW_LIVE_PANEL=1`; F5 and
+  Shift+F5): live settings, A/B sides, presets, graphs, the Game tab's switches and clock, the
+  Values search, heaps, Memory over time, Scene and Hitches tabs, and frames-in-flight changes.
+  Needs `host/live_panel.*`, `host/hitch_list.*`, `cpu/live_guest.h` (the per-title seams:
+  `live_values.cpp`, `live_zone.cpp`, and hooks in heap watch, hitch recorder and the VFS) and the
+  settings work of 6.6. `CW_LIVE_PANEL_KEYS` drives it with a window or without.
 
 ## Epic 9. Identity and release
 
@@ -200,12 +243,22 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   stay where they are. Bug reports go to this fork: **Issues are off on it now and must be enabled.**
 - **9.2 Release tools:** `release_build_macos.sh` (macOS 15 target), `release_check.sh`,
   `release_publish.sh`, the Windows import and licence checks, `docs/releasing.md`. From the newer
-  releases: Linux and Steam Deck builds on a Mac (#51), `12b45fb`, `9230178` and `d144a28`.
+  releases: Linux and Steam Deck builds on a Mac (#51), `12b45fb`, `9230178`, `d144a28` and the
+  VirusTotal scan step (`27c5747`, v1.6.0).
 - **9.3 Project guide:** shorten `CLAUDE.md`, archive superseded kickoffs, add `measurement.md` and
   `instruments.md` for this port.
 - **9.4 Release 1.5.0-alpha.1**, marked as a pre-release, after a full playthrough on a Mac. Windows and
   Linux packages must at least start, or they are labelled untested or left out. Fields that take only
   numbers, such as the Windows file version, say 1.5.0; check that the version scripts accept the suffix.
+- **9.5 Windows executable icon and version details** (`7d3cdd4`, v1.6.0). A resource file fills the
+  exe's icon, name and version from `VERSION`; the packager refuses an exe whose version disagrees.
+  Case Zero also replaced its AppImage icon with new art; here the existing CW icon
+  (`tools/release/icon/cw_runtime.png`) is the equivalent to keep or replace. Not checked on Windows.
+- **9.6 RecompLauncher support** (#66: `8a4cc97`, `2fad7a8`, `0baae87`, `781bc0e`, `fa0d1a9`,
+  `b5cec72`, `26c9f4c`; v1.5.1 requirements `94bfe5d`, `12bb85b`). `recomplauncher.json` (package check, prepare
+  and start, saves under its folder, settings list, system requirements); a new setup starts
+  fullscreen at 1080p 60 fps, or 1280x800 on a Steam Deck. Was in the "later alphas" row already;
+  now itemised with v1.5.1's metadata.
 
 ## Left out, and why
 
@@ -233,7 +286,7 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 | version | contents |
 |---|---|
 | **1.5.0-alpha.1** | Epics 1 and 2, 3.1, 4, 5.1, 6, 7, 8 and 9 |
-| **Later alphas** | 3.2 and 3.3, MetalFX (5.2), RecompLauncher support (#66), fixes from player reports |
+| **Later alphas** | 3.2 and 3.3, MetalFX (5.2), RecompLauncher support (9.6), the v1.6.0 items added 2026-12-28, fixes from player reports |
 | **1.5.0** | Windows and Linux confirmed by players, and no serious bug open |
 
 ## Order
@@ -243,6 +296,11 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 2.8, 1.5, 2.9, 2.10, 7.3, 7.4 and #51 were added on 2026-12-27. They come from Case Zero v1.4.0 to v1.5.0
 and the work after it, which is newer than the `5afe659` this plan started from. Still to study: the
 smaller mod heap of #61 and the RecompLauncher support of #66.
+
+1.6, 2.11, 4.4, 4.5, 5.3, 6.6, 6.7, 8.3, 8.4, 9.5 and 9.6 were added on 2026-12-28, from Case Zero
+v1.5.1 and v1.6.0 (`7915d2a` onward; `7915d2a` itself is already imported here, §56). v1.5.1's
+`affee9f` Bluetooth rumble is also already imported (§45), and its `94bfe5d` requirements metadata is
+in 9.6; `27c5747` is in 9.2. None of these v1.6.0 additions has been imported here yet.
 
 Epic 3 comes after the renderer here, unlike in Case Zero, so that a wrong register shows up against
 a renderer that is already trusted. Parts of 5.1 arrive with 2.1, because #2 mixes them.
