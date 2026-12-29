@@ -199,7 +199,7 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 - **6.7 Zombie detail starts at 1.0** (`9782e37`, v1.6.0). The original game's level on every
   platform; a saved value is kept. Case West has the same setting at 2.0 on desktop and 1.0 under
   `CW_DECK_DEFAULTS` (`runtime/host/settings.cpp`), so this is a default change here too and removes
-  the Deck special case.
+  the Deck special case. Imported 2026-12-29, `imported-fixes.md` §61.
 
 ## Epic 7. Controllers
 

@@ -51,15 +51,10 @@ struct State
                                 // Non-zero REPLACES the raster cascade (part 64,
                                 // operator's spec).
     // ZOMBIE DETAIL, in tenths: 5..50 step 5 (Case Zero's operator's spec, 2026-10-08). The crowd
-    // LOD scale; the title's own is 1.0 (cpu/crowd_lod.cpp). 2.0 on the desktop, 1.0 on
-    // the Deck "for performance reason" — twice the close-model zombies is twice their
-    // draws, and the Deck is the GPU that cannot spare them. A setting the player has
-    // saved wins over either default.
-#ifdef CW_DECK_DEFAULTS
+    // LOD scale; the title's own is 1.0 (cpu/crowd_lod.cpp), and since 2026-12-29 that is the
+    // default on every platform. It was 2.0 on the desktop, which is twice the close-model
+    // zombies and twice their draws. A saved setting wins over the default.
     int crowdLodX10 = 10;
-#else
-    int crowdLodX10 = 20;
-#endif
     // SHADOW BIAS, in hundredths: 25..100 step 25 (Case Zero b6bf4fe, 2026-10-10). The scale on the title's
     // per-cascade shadow depth bias; 100 is the title's own. 25 everywhere, the Deck
     // included: it changes one multiply per constant copy and costs nothing.
@@ -160,7 +155,7 @@ void SaveLocked()
             "fov=%d\n"             // field-of-view adjustment in degrees, -10..+30, 0 = OG
             "aspect=%d\n"          // 0 = 16:9, 1 = 21:9 (applies at next launch)
             "rt_shadows=%d\n"     // 0 = OG, 1 = RT LOW (needs a ray-query device)
-            "crowd_lod_x10=%d\n"  // ZOMBIE DETAIL in tenths: 5..50 step 5, 20 = 2.0
+            "crowd_lod_x10=%d\n"  // ZOMBIE DETAIL in tenths: 5..50 step 5, 10 = 1.0
             "shadow_bias_x100=%d\n" // SHADOW BIAS in hundredths: 25..100 step 25, 100 = OG
             "mouse_sens=%d\n"     // 1..10
             "quick_camera=%d\n"   // 1 = the stick camera follows as quickly as at 60 fps

@@ -3359,6 +3359,19 @@ recordings as they were. `shown_frames_test` covers both sides. Case Zero does n
 18 to 21 ms. No `CW_VK_PACE_TRACE` was recorded, so whether the screen is the right cause there is
 not known. This rule does not touch that case. Windows and Linux builds were not made.
 
+## §61: Zombie detail starts at 1.0 (Case Zero `9782e37`), 2026-12-29
+
+The default for ZOMBIE DETAIL is 1.0 on every platform, the original game's level. It was 2.0, and 1.0
+only in the Steam Deck build (`CW_DECK_DEFAULTS`), whose special case is gone. 2.0 shows twice as many
+close-model zombies and costs twice their draws. A saved value is kept, so only new setups and a reset change.
+
+**What differs.** Only the setting, its comments and its test. Case Zero's `recomplauncher.json` and
+launcher defaults do not exist here. The README said that the setting shows more detail; it now says that it can.
+
+**Checked:** `settings_menu_test` (reset puts back 1.0) and `--smoke` pass. Two runs with no window, into a level:
+with no settings file `[crowdlod]` says 1.0 and up to 30 close-model zombies; with a saved 20 it says 2.0 and up to
+60. No picture or frame time was compared.
+
 ## §62: An icon and version details for the Windows exe (Case Zero `7d3cdd4`), 2026-12-29
 
 `cw_runtime.exe` had no icon, product name or version. A Windows resource, `runtime/host/cw_runtime.rc.in`,
