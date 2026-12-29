@@ -22,6 +22,7 @@ struct ValidationRequest
     };
     VkValidationFeaturesEXT features{ VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT };
     std::vector<const char*> exts;
+    const void* next = nullptr; // the caller's own pNext chain, kept on every try
 
     // Everything is rebuilt from the caller's own extensions on each try. The earlier code
     // took entries off the end of one list, and that is how a try kept an extension that
@@ -35,7 +36,8 @@ struct ValidationRequest
             exts.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
         features.enabledValidationFeatureCount = 1;
         features.pEnabledValidationFeatures = enables;
-        ici.pNext = sync ? &features : nullptr;
+        features.pNext = const_cast<void*>(next);
+        ici.pNext = sync ? &features : next;
         ici.enabledLayerCount = layer ? 1 : 0;
         ici.ppEnabledLayerNames = layer ? layers : nullptr;
         ici.enabledExtensionCount = uint32_t(exts.size());
@@ -45,7 +47,8 @@ struct ValidationRequest
 
 // Create the instance with the validation layer, and without whatever part of it is absent.
 // Asking for a missing layer must not cost the renderer, and the log says what is on.
-// `create` is vkCreateInstance, or a stand-in in the test. `ici.pNext` must be free.
+// `create` is vkCreateInstance, or a stand-in in the test. A chain already in
+// `ici.pNext` stays: MetalFX declares there that it exports the Metal device.
 inline VkResult CreateInstanceWithValidation(PFN_vkCreateInstance create,
                                              VkInstanceCreateInfo& ici,
                                              const std::vector<const char*>& base,
@@ -57,6 +60,7 @@ inline VkResult CreateInstanceWithValidation(PFN_vkCreateInstance create,
                                       { false, true }, { false, false } };
     VkResult r = VK_ERROR_EXTENSION_NOT_PRESENT;
     req.layer = true;
+    req.next = ici.pNext;
     for (const Try& t : kTries)
     {
         if (t.sync && !wantSync)
