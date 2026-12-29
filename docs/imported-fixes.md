@@ -3610,3 +3610,33 @@ M4 Pro, headless, 30 fps cap, no MSAA, 1680x720 unless it says otherwise. The cu
 - **The panel's box locked by `CW_VK_CINE_BARS=1` or `CW_VK_NO_CINE_FRAMING=1`:** written, not seen.
 - `[cineframe]` shows no camera at 16:9, because the reversed row is not recognised there.
 - A real ultrawide screen, a Steam Deck, Windows and Linux builds, and a person playing.
+
+## §67: Faces the title asks to cull are skipped (not an import), 2026-12-29
+
+**The defect.** Found in play: the binder boxes on the top shelf of the first maintenance room flickered, at 16:9 and
+21:9, with the camera still or moving. Two captures from one spot show the lit front and a dark copy of it, with
+jagged stripes where they meet. The boxes have an inside and an outside in the same place, and the renderer drew both.
+
+**Why it was missed.** The renderer set no culling, and a census in Case Zero said the title never asks for it. That
+census read PA_SU_SC_MODE_CNTL at 0x2280, which holds 00080008 on every draw: it is a point size. The register is
+0x2205, which `xenos.h` had as a blend control. The same constant is in Case Zero, so the defect should be there too.
+
+| | |
+|---|---|
+| **Change** | Polygons are culled as the title asks (bits 0 and 1), with the front it names (bit 2). Points, lines and rectangles are not culled |
+| **Files** | `runtime/gpu/vk_renderer.cpp`, `runtime/gpu/xenos.h` |
+| **Control** | `CW_VK_NO_CULL=1`. The `cull:` counters at exit say what was asked for |
+
+**Census of 0x2205 at the main menu,** 2,000,000 polygon draws: 00018004, 00018005 and 00018006 are no culling, front and
+back culled, 00019804 and 00019805 are the draws with a polygon offset, and 00010000 culls nothing.
+
+| check | result |
+|---|---|
+| The shelf, by a person at 1600x900 | the boxes no longer flicker |
+| Polygon draws that ask for culling, from the save in the Shipping Office | 2.1 of 3.9 million |
+| Menu and Shipping Office, against the control | the same picture by eye, nothing missing |
+| Front and back swapped on purpose | the menu's backdrop is gone, so the direction is right |
+| `--smoke`, 0 guest faults, 0 missing shaders | pass |
+
+**Owed:** a longer look at hair, cut zombies, fences, plants and shadows, the GPU time it saves, the same fix in Case Zero, and
+Windows and Linux builds. The polygon offset is still applied without reading its enable bits (11 and 12).
