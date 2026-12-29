@@ -65,6 +65,7 @@
 #include <map>
 
 #include "ppc_recomp_shared.h"
+#include "caller_lr.h"
 
 extern "C" PPC_FUNC(__imp__sub_82801130);
 extern "C" PPC_FUNC(__imp__sub_82801210);
@@ -99,10 +100,10 @@ void MaybeReport(double t)
     g_nextReport = t + 10.0;
     fprintf(stderr, "[rumble-guest] %.0f s: setter callers (caller motor class=count)", t);
     for (const auto& [k, n] : g_hist)
-        fprintf(stderr, "  %08X m%u %s=%llu", k.lr, k.idx,
+        fprintf(stderr, "  %s m%u %s=%llu", CW_CALLER_LR_TEXT_VALUE(k.lr), k.idx,
                 k.vclass == 0 ? "zero" : k.vclass == 1 ? "lvl" : "odd", (unsigned long long)n);
     for (const auto& [lr, n] : g_stopHist)
-        fprintf(stderr, "  StopAll<-%08X=%llu", lr, (unsigned long long)n);
+        fprintf(stderr, "  StopAll<-%s=%llu", CW_CALLER_LR_TEXT_VALUE(lr), (unsigned long long)n);
     fprintf(stderr, "  | change lines suppressed so far: %llu\n", (unsigned long long)g_suppressed);
     g_hist.clear(); g_stopHist.clear();
 }
@@ -121,7 +122,7 @@ PPC_FUNC(sub_82801130)
     {
         const uint32_t idx = ctx.r4.u32;
         const float v = float(ctx.f1.f64);
-        const uint32_t lr = uint32_t(ctx.lr);
+        const uint32_t lr = CW_CALLER_LR_VALUE(ctx);
         const double t = Now();
         std::lock_guard<std::mutex> lock(g_mu);
         ++g_hist[Key{lr, idx < 2 ? idx : 2u, VClass(v)}];
@@ -137,8 +138,8 @@ PPC_FUNC(sub_82801130)
             {
                 slot = v;
                 if (LineBudget(t))
-                    fprintf(stderr, "[rumble-guest] t=%.3f pad@%08X SetMotor(%u, %.3f) from %08X\n",
-                            t, ctx.r3.u32, idx, v, lr);
+                    fprintf(stderr, "[rumble-guest] t=%.3f pad@%08X SetMotor(%u, %.3f) from %s\n",
+                            t, ctx.r3.u32, idx, v, CW_CALLER_LR_TEXT_VALUE(lr));
             }
         }
         MaybeReport(t);
@@ -152,9 +153,10 @@ PPC_FUNC(sub_82801210)
     {
         const double t = Now();
         std::lock_guard<std::mutex> lock(g_mu);
-        ++g_stopHist[uint32_t(ctx.lr)];
+        ++g_stopHist[CW_CALLER_LR_VALUE(ctx)];
         if (LineBudget(t))
-            fprintf(stderr, "[rumble-guest] t=%.3f StopAll from %08X\n", t, uint32_t(ctx.lr));
+            fprintf(stderr, "[rumble-guest] t=%.3f StopAll from %s\n", t,
+                    CW_CALLER_LR_TEXT(ctx));
         MaybeReport(t);
     }
     __imp__sub_82801210(ctx, base);

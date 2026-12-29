@@ -31,6 +31,7 @@
 #include <cstdlib>
 
 #include "../kernel/memory.h"
+#include "caller_lr.h"
 #include "ppc_recomp_shared.h"
 
 extern "C" PPC_FUNC(__imp__sub_824C8588);   // file selection: set up the widgets
@@ -70,6 +71,7 @@ uint32_t CallMethod(PPCContext& ctx, uint8_t* base, uint32_t object, uint32_t sl
         return 0;
     ctx.r3.u64 = object;
     ctx.r4.u64 = arg;
+    CW_RESET_CALLER_LR(ctx);
     fn(ctx, base);
     return ctx.r3.u32;
 }
