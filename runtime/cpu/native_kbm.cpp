@@ -112,6 +112,7 @@
 #include "../host/settings_menu.h"
 #include "../host/window.h"
 #include "kbm_default_map.h"
+#include "caller_lr.h"
 #include "input_latency.h"
 #include "native_kbm.h"
 #include "thread_budget.h"
@@ -358,6 +359,7 @@ bool GuestCall(PPCContext& ctx, uint8_t* base, uint32_t fnAddr, const char* what
                 what, fnAddr);
         return false;
     }
+    CW_RESET_CALLER_LR(ctx);
     fn(ctx, base);
     return true;
 }
@@ -863,6 +865,14 @@ void DumpQueryHistogram()
 }
 
 } // namespace
+
+// The caller-LR self-test (cpu/caller_lr_selftest.cpp) drives the same host-initiated
+// GuestCall trampoline through a safe leaf guest function to check that it clears the
+// tracked LR under skip_lr.
+bool NativeKbm_GuestCallForSelfTest(PPCContext& ctx, uint8_t* base, uint32_t fnAddr)
+{
+    return GuestCall(ctx, base, fnAddr, "selftest");
+}
 
 // CW_KBM_CMD_CENSUS=1 — log every distinct command id queried on port 0, once, with
 // its name and its live binding record (src1/src2 as token indices — 84 is BUTTON_R1),

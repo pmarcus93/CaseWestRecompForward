@@ -91,6 +91,7 @@
 #include <string>
 #include <vector>
 
+#include "caller_lr.h"
 #include "live_guest.h"
 #include "pc_options_cw.h"
 #include "../host/window.h"
@@ -750,6 +751,7 @@ void DebugTunables_PumpDebugMenu(PPCContext& ctx, uint8_t* base)
         {
             fprintf(stderr, "[debug] menu action '%s' -> callback %08X\n", label, callback);
             ctx.r3.u64 = 1;
+            CW_RESET_CALLER_LR(ctx);
             PPC_CALL_INDIRECT_FUNC(callback);
         }
     }
@@ -846,6 +848,7 @@ std::string ClockText(uint8_t* base)
 
 void CallGuest(PPCContext& ctx, uint8_t* base, uint32_t addr)
 {
+    CW_RESET_CALLER_LR(ctx);
     PPC_CALL_INDIRECT_FUNC(addr);
 }
 

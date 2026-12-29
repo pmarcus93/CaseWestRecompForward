@@ -63,6 +63,7 @@
 #include <unistd.h> // gettid(); win_compat.h supplies the Windows spelling
 #endif
 
+#include "../cpu/caller_lr.h"
 #include "../cpu/crash_report.h"
 #include "../cpu/guest_thread.h"
 #include "../cpu/native_kbm.h"
@@ -329,9 +330,9 @@ static uint32_t MmAllocatePhysicalMemoryEx_x(uint32_t flags, uint32_t size, uint
     void* ptr = g_heap.AllocPhysical(size, alignment);
     if (size >= 0x400000)
         fprintf(stderr,
-                "[heap] big MmAllocatePhysicalMemoryEx: %u MB align=%x -> %08X lr=%08X\n",
+                "[heap] big MmAllocatePhysicalMemoryEx: %u MB align=%x -> %08X lr=%s\n",
                 size >> 20, alignment, ptr ? g_memory.MapVirtual(ptr) : 0,
-                uint32_t(g_ppcContext ? g_ppcContext->lr : 0));
+                CW_CALLER_LR_PTR_TEXT(g_ppcContext));
     return ptr ? g_memory.MapVirtual(ptr) : 0;
 }
 
@@ -360,8 +361,8 @@ static uint32_t MmGetPhysicalAddress_x(uint32_t address)
     static std::atomic<uint32_t> nonPhysical{ 0 };
     if (nonPhysical.fetch_add(1) < 8)
         KLOG("MmGetPhysicalAddress(%08X): not in a physical window, echoing the virtual "
-             "address (lr=%08X)\n",
-             address, uint32_t(g_ppcContext ? g_ppcContext->lr : 0));
+             "address (lr=%s)\n",
+             address, CW_CALLER_LR_PTR_TEXT(g_ppcContext));
     return address;
 }
 
@@ -670,11 +671,11 @@ static void RtlEnterCriticalSection_x(XRTL_CRITICAL_SECTION* cs)
                 reportedAt = now;
                 fprintf(stderr,
                         "[csspin] self r13=%08X (entry=%08X) wants cs=%08X ownedBy "
-                        "r13=%08X (entry=%08X) rec=%d lr=%08X\n",
+                        "r13=%08X (entry=%08X) rec=%d lr=%s\n",
                         self, LookupThreadEntry(GuestThread::GetCurrentThreadId()),
                         g_memory.MapVirtual(cs), previous,
                         LookupThreadEntryByPcr(previous), cs->RecursionCount,
-                        g_ppcContext ? uint32_t(g_ppcContext->lr) : 0);
+                        CW_CALLER_LR_PTR_TEXT(g_ppcContext));
                 CzDumpGuestBacktrace("cs spin");
             }
         }
@@ -737,10 +738,10 @@ static void RtlLeaveCriticalSection_x(XRTL_CRITICAL_SECTION* cs)
         const uint64_t n = seen.fetch_add(1);
         if (n < 8 || (n & 0xFFFu) == 0)
             KLOG("RtlLeaveCriticalSection on cs=%08X by r13=%08X, owned by r13=%08X rec=%d "
-                 "(lr=%08X, occurrence %llu)\n",
+                 "(lr=%s, occurrence %llu)\n",
                  g_memory.MapVirtual(cs), self,
                  __atomic_load_n(&cs->OwningThread, __ATOMIC_RELAXED), cs->RecursionCount,
-                 uint32_t(g_ppcContext ? g_ppcContext->lr : 0),
+                 CW_CALLER_LR_PTR_TEXT(g_ppcContext),
                  static_cast<unsigned long long>(n));
     }
     if (--cs->RecursionCount != 0)
@@ -1160,8 +1161,8 @@ static Event* ResolveEvent(uint32_t handle, const char* who)
     {
         static std::atomic<int> warned{ 0 };
         if (warned.fetch_add(1) < 32)
-            fprintf(stderr, "[kobj] %s on dead/unknown handle %08X lr=%08X tid=%08X\n", who,
-                    handle, g_ppcContext ? uint32_t(g_ppcContext->lr) : 0, CurrentGuestThreadId());
+            fprintf(stderr, "[kobj] %s on dead/unknown handle %08X lr=%s tid=%08X\n", who,
+                    handle, CW_CALLER_LR_PTR_TEXT(g_ppcContext), CurrentGuestThreadId());
         return nullptr;
     }
     return GetKernelObject<Event>(handle);
@@ -1364,11 +1365,11 @@ static void ReportStuckMultiWait(uint32_t count, const uint32_t* ids, int second
     size_t used = 0;
     for (uint32_t i = 0; i < count && used + 10 < sizeof(list); i++)
         used += snprintf(list + used, sizeof(list) - used, "%s%08X", i ? "," : "", ids[i]);
-    fprintf(stderr, "[wait] tid=%08X r13=%08X (entry=%08X) any-of[%s] lr=%08X stuck %ds\n",
+    fprintf(stderr, "[wait] tid=%08X r13=%08X (entry=%08X) any-of[%s] lr=%s stuck %ds\n",
             GuestThread::GetCurrentThreadId(),
             g_ppcContext ? uint32_t(g_ppcContext->r13.u32) : 0,
             LookupThreadEntry(GuestThread::GetCurrentThreadId()), list,
-            g_ppcContext ? uint32_t(g_ppcContext->lr) : 0, seconds);
+            CW_CALLER_LR_PTR_TEXT(g_ppcContext), seconds);
     CzDumpGuestBacktrace("blocked wait-any");
 }
 
@@ -1388,11 +1389,11 @@ static uint32_t WaitObject(KernelObject* obj, uint32_t timeoutMs, uint32_t id)
                            : dynamic_cast<Semaphore*>(obj) ? " SEMAPHORE"
                                                            : "";
         fprintf(stderr,
-                "[wait] tid=%08X r13=%08X (entry=%08X) obj=%08X lr=%08X stuck %ds%s\n",
+                "[wait] tid=%08X r13=%08X (entry=%08X) obj=%08X lr=%s stuck %ds%s\n",
                 GuestThread::GetCurrentThreadId(),
                 g_ppcContext ? uint32_t(g_ppcContext->r13.u32) : 0,
                 LookupThreadEntry(GuestThread::GetCurrentThreadId()), id,
-                g_ppcContext ? uint32_t(g_ppcContext->lr) : 0, (slice + 1) * 5, kind);
+                CW_CALLER_LR_PTR_TEXT(g_ppcContext), (slice + 1) * 5, kind);
         // The exact LR back-chain, not a scan — see cpu/crash_report.cpp.
         CzDumpGuestBacktrace("blocked wait");
     }
@@ -1416,9 +1417,9 @@ static uint32_t WaitDispatcher(XDISPATCHER_HEADER* header, uint32_t timeoutMs)
     {
         static std::atomic<uint32_t> complained{ 0 };
         if (complained.fetch_add(1) < 4)
-            KLOG("Ke wait on a NULL dispatcher object (lr=%08X) — reporting it as "
+            KLOG("Ke wait on a NULL dispatcher object (lr=%s) — reporting it as "
                  "unusable rather than faulting\n",
-                 uint32_t(g_ppcContext ? g_ppcContext->lr : 0));
+                 CW_CALLER_LR_PTR_TEXT(g_ppcContext));
         return kWaitObjectUnusable;
     }
     switch (header->Type)
@@ -1570,9 +1571,9 @@ static uint32_t WaitAnyPoll(uint32_t count, uint32_t timeoutMs, uint32_t alertab
             // and cannot be behind any gate movement.
             static std::atomic<uint64_t> n{ 0 };
             if (n.fetch_add(1) < 4)
-                KLOG("wait-any timed out after %u ms (lr=%08X) — this path used to "
+                KLOG("wait-any timed out after %u ms (lr=%s) — this path used to "
                      "wait forever\n",
-                     timeoutMs, uint32_t(g_ppcContext ? g_ppcContext->lr : 0));
+                     timeoutMs, CW_CALLER_LR_PTR_TEXT(g_ppcContext));
             return STATUS_TIMEOUT;
         }
         if (WaitTraceOn() && tick && tick % 5000 == 0 && timeoutMs == WAIT_TIMEOUT_INFINITE)
@@ -1619,9 +1620,9 @@ static uint32_t KeWaitForMultipleObjects_x(uint32_t count, xpointer<XDISPATCHER_
             static std::atomic<uint64_t> seen{ 0 };
             const uint64_t n = seen.fetch_add(1);
             if (n < 4 || (n & 0xFFFu) == 0)
-                KLOG("KeWaitForMultipleObjects: object %u of %u is NULL (lr=%08X, "
+                KLOG("KeWaitForMultipleObjects: object %u of %u is NULL (lr=%s, "
                      "occurrence %llu) — returning STATUS_INVALID_PARAMETER\n",
-                     i, count, uint32_t(g_ppcContext ? g_ppcContext->lr : 0),
+                     i, count, CW_CALLER_LR_PTR_TEXT(g_ppcContext),
                      static_cast<unsigned long long>(n));
             return STATUS_INVALID_PARAMETER;
         }
@@ -1987,6 +1988,7 @@ static bool FireDueTimerApcs()
             ctx.r3.u64 = context;
             ctx.r4.u64 = static_cast<uint32_t>(sysTime.get());
             ctx.r5.u64 = static_cast<uint32_t>(sysTime.get() >> 32);
+            CW_RESET_CALLER_LR(ctx);
             func(ctx, g_memory.base);
             fired = true;
         }
@@ -2018,6 +2020,7 @@ static bool DrainThreadApcs()
         ctx.r3.u64 = apc.context;
         ctx.r4.u64 = apc.ioStatusBlock;
         ctx.r5.u64 = 0;
+        CW_RESET_CALLER_LR(ctx);
         func(ctx, g_memory.base);
     }
     return true;
@@ -2527,9 +2530,9 @@ PPC_FUNC(__imp__DbgBreakPoint)
     if (n <= 16)
         fprintf(stderr,
                 "[DbgBreakPoint] *** the guest requested a debug break *** #%d "
-                "lr=%08X r3=%08X tid=%08X — continuing; neither capture ever reached "
+                "lr=%s r3=%08X tid=%08X — continuing; neither capture ever reached "
                 "this, so it is worth finding out what did\n",
-                n, g_ppcContext ? uint32_t(g_ppcContext->lr) : 0, ctx.r3.u32,
+                n, CW_CALLER_LR_PTR_TEXT(g_ppcContext), ctx.r3.u32,
                 CurrentGuestThreadId());
     else if (n == 17)
         fprintf(stderr, "[DbgBreakPoint] (further breaks suppressed)\n");
@@ -2566,11 +2569,14 @@ PPC_FUNC(__imp__KeBugCheck)
 {
     KCALL("KeBugCheck");
     fprintf(stderr,
-            "[kernel] KeBugCheck(0x%X) lr=%08X r4=%08X r5=%08X — guest fatal, aborting\n",
-            ctx.r3.u32, uint32_t(ctx.lr), ctx.r4.u32, ctx.r5.u32);
+            "[kernel] KeBugCheck(0x%X) lr=%s r4=%08X r5=%08X — guest fatal, aborting\n",
+            ctx.r3.u32, CW_CALLER_LR_TEXT(ctx), ctx.r4.u32, ctx.r5.u32);
     // Walk the guest stack back-chain ([sp] = caller frame, [callerframe+4] = saved
     // LR) to reveal who initiated the CRT exit/terminate that reached KeBugCheck.
-    fprintf(stderr, "[kernel] guest backtrace: %08X", uint32_t(ctx.lr));
+    fprintf(stderr, "[kernel] guest backtrace: %s", CW_CALLER_LR_TEXT(ctx));
+#ifdef PPC_CONFIG_SKIP_LR
+    fprintf(stderr, " (saved-LR stack walk unavailable under skip_lr)");
+#else
     uint32_t sp = ctx.r1.u32;
     for (int i = 0; i < 24 && sp >= 0x1000 && sp < 0x80000000u; i++)
     {
@@ -2582,6 +2588,7 @@ PPC_FUNC(__imp__KeBugCheck)
             fprintf(stderr, " <- %08X", lr);
         sp = caller;
     }
+#endif
     fprintf(stderr, "\n");
     abort();
 }
@@ -2996,8 +3003,8 @@ static void MintedExportCalled(uint32_t slot, PPCContext& ctx)
     const uint32_t ordinal = g_mintSlotOrdinal[slot].load(std::memory_order_relaxed);
     static std::atomic<int> n{ 0 };
     if (n.fetch_add(1) < 32)
-        KLOG("xam export ordinal 0x%X called (lr=%08X) — unimplemented, returning failure\n",
-             ordinal, uint32_t(ctx.lr));
+        KLOG("xam export ordinal 0x%X called (lr=%s) — unimplemented, returning failure\n",
+             ordinal, CW_CALLER_LR_TEXT(ctx));
     ctx.r3.u64 = STATUS_NOT_IMPLEMENTED;
 }
 

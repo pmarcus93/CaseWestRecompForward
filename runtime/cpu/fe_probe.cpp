@@ -91,6 +91,7 @@
 #include <vector>
 
 #include "fe_probe.h"
+#include "caller_lr.h"
 
 namespace
 {
@@ -392,7 +393,7 @@ extern "C" PPC_FUNC(__imp__sub_828107D8);
 PPC_FUNC(sub_828107D8)
 {
     VtNote(base, ctx.r3.u32, g_vtc_828107D8);
-    const uint32_t id = ctx.r4.u32, lr = uint32_t(ctx.lr);
+    const uint32_t id = ctx.r4.u32, lr = CW_CALLER_LR_VALUE(ctx);
     {
         std::lock_guard<std::mutex> lock(g_findMutex);
         bool seen = false;
@@ -676,7 +677,7 @@ inline void NoteHideShow(uint8_t* b, uint32_t func, uint32_t lr, uint32_t obj)
     extern "C" PPC_FUNC(__imp__sub_##addr);                                              \
     PPC_FUNC(sub_##addr)                                                                 \
     {                                                                                    \
-        NoteHideShow(base, 0x##addr, uint32_t(ctx.lr), ctx.r3.u32);                      \
+        NoteHideShow(base, 0x##addr, CW_CALLER_LR_VALUE(ctx), ctx.r3.u32);               \
         __imp__sub_##addr(ctx, base);                                                    \
     }
 CW_HS_FUNCS(X)
@@ -1037,7 +1038,7 @@ extern "C" PPC_FUNC(__imp__sub_8280FF30);
 PPC_FUNC(sub_8280FF30)
 {
     VtNote(base, ctx.r3.u32, g_vtc_8280FF30);
-    NoteSlot8(base, ctx.r3.u32, uint32_t(ctx.lr));
+    NoteSlot8(base, ctx.r3.u32, CW_CALLER_LR_VALUE(ctx));
     __imp__sub_8280FF30(ctx, base);
 }
 
@@ -1061,7 +1062,7 @@ extern "C" PPC_FUNC(__imp__sub_82815C18);
 PPC_FUNC(sub_82815C18)
 {
     VtNote(base, ctx.r3.u32, g_vtc_82815C18);
-    NoteSlot8(base, ctx.r3.u32, uint32_t(ctx.lr));
+    NoteSlot8(base, ctx.r3.u32, CW_CALLER_LR_VALUE(ctx));
     const uint32_t self = ctx.r3.u32;
     if (self >= 0x1000)
     {
@@ -1085,7 +1086,7 @@ PPC_FUNC(sub_82815C18)
 extern "C" PPC_FUNC(__imp__sub_82812098);
 PPC_FUNC(sub_82812098)
 {
-    NoteSlot8(base, ctx.r3.u32, uint32_t(ctx.lr));
+    NoteSlot8(base, ctx.r3.u32, CW_CALLER_LR_VALUE(ctx));
     __imp__sub_82812098(ctx, base);
 }
 
@@ -1209,8 +1210,10 @@ PPC_FUNC(sub_82784508)
 // WHO READS THE METER'S VALUE? The 0x1CC getter is called 10,192 times in one play
 // session while the meter draws nothing, so its callers ARE the meter's live update/draw
 // path — and cFEMeter has no draw method of its own, so that path is inherited code that
-// no per-class hook can isolate. The link register names it directly: the recompiler sets
-// ctx.lr on every `bl`, so on entry it holds the return address of the call site.
+// no per-class hook can isolate. The link register names it directly: under ordinary
+// builds the recompiler sets ctx.lr on every `bl`, so on entry it holds the return
+// address of the call site. Under skip_lr only tracked/indirect calls carry it; the
+// diagnostic then prints n/a instead of a stale address (caller_lr.h).
 namespace
 {
 std::vector<std::pair<uint32_t, uint64_t>> g_getCallers;   // {return address, count}
@@ -1221,7 +1224,7 @@ extern "C" PPC_FUNC(__imp__sub_8280D440);
 PPC_FUNC(sub_8280D440)
 {
     VtNote(base, ctx.r3.u32, g_vtc_8280D440);   // meter vtable slot 31
-    const uint32_t lr = uint32_t(ctx.lr);
+    const uint32_t lr = CW_CALLER_LR_VALUE(ctx);
     g_getCalls.fetch_add(1, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lock(g_missMutex);
@@ -1443,8 +1446,8 @@ void FeProbe_Report()
             std::fprintf(stderr, "[fe]     (never called)\n");
         else
             for (const auto& e : g_getCallers)
-                std::fprintf(stderr, "[fe]     from 0x%08X   %llu x\n", e.first,
-                             (unsigned long long)e.second);
+                std::fprintf(stderr, "[fe]     from %s   %llu x\n",
+                             CW_CALLER_LR_TEXT_VALUE(e.first), (unsigned long long)e.second);
     }
 
     std::fprintf(stderr,
@@ -1602,8 +1605,9 @@ void FeProbe_Report()
             CW_HS_FUNCS(X)
 #undef X
             std::fprintf(stderr,
-                         "[fe]     sub_%08X lr 0x%08X r3 0x%08X w 0x%08X %6llu x  %s\n",
-                         r.func, r.lr, r.obj, r.widget, (unsigned long long)r.count, what);
+                         "[fe]     sub_%08X lr %s r3 0x%08X w 0x%08X %6llu x  %s\n",
+                         r.func, CW_CALLER_LR_TEXT_VALUE(r.lr), r.obj, r.widget,
+                         (unsigned long long)r.count, what);
         }
         if (g_hsRows.empty())
             std::fprintf(stderr, "[fe]     (none of the twelve ever ran)\n");
@@ -1745,8 +1749,9 @@ void FeProbe_Report()
         std::lock_guard<std::mutex> flock(g_findMutex);
         std::lock_guard<std::mutex> nmlock2(g_nameMutex);
         for (size_t i = 0; i < g_findRows.size(); i++)
-            std::fprintf(stderr, "[fe]     id 0x%08X \"%s\"  lr 0x%08X  %6llu x\n",
-                         g_findRows[i][0], NameOfId(g_findRows[i][0]), g_findRows[i][1],
+            std::fprintf(stderr, "[fe]     id 0x%08X \"%s\"  lr %s  %6llu x\n",
+                         g_findRows[i][0], NameOfId(g_findRows[i][0]),
+                         CW_CALLER_LR_TEXT_VALUE(g_findRows[i][1]),
                          (unsigned long long)g_findCounts[i]);
         if (g_findRows.empty())
             std::fprintf(stderr, "[fe]     (never called)\n");
@@ -1760,8 +1765,8 @@ void FeProbe_Report()
             std::fprintf(stderr, "[fe]     (slot 8 never ran)\n");
         else
             for (const auto& e : g_s8Callers)
-                std::fprintf(stderr, "[fe]     from 0x%08X   %llu x\n", e.first,
-                             (unsigned long long)e.second);
+                std::fprintf(stderr, "[fe]     from %s   %llu x\n",
+                             CW_CALLER_LR_TEXT_VALUE(e.first), (unsigned long long)e.second);
     }
 
     // THE RETAINED ITEMS THEMSELVES, read from guest memory: the item manager
