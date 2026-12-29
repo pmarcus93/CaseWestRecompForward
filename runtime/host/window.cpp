@@ -193,6 +193,7 @@ CzPadLayout Host_PadLayout()
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -222,6 +223,7 @@ CzPadLayout Host_PadLayout()
 #endif
 #include "settings.h"
 #include "pacing_graph.h"
+#include "input_timer.h"
 #include "settings_menu.h"
 #include "ui_font.h"
 #include "ui_strings.h"
@@ -1594,6 +1596,35 @@ HostPadState ReadController()
     return s;
 }
 
+InputTimer::Pad TimerPad(const HostPadState& s)
+{
+    return { s.buttons, s.leftTrigger, s.rightTrigger, s.thumbLX, s.thumbLY, s.thumbRX,
+             s.thumbRY };
+}
+
+// The input delay timer's step a: what the controller says, noted before anything can hold it
+// back. And its test arm, which does hold it back (CW_INPUT_TIMER_TEST=read:MS).
+void TimeHostInput(HostPadState& s)
+{
+    InputTimer::Pad pad = TimerPad(s);
+    if (InputTimer::Robot(pad))
+        s = { s.packet, pad.buttons, pad.lt, pad.rt, pad.lx, pad.ly, pad.rx, pad.ry };
+    InputTimer::HostSample(pad);
+    if (const int ms = InputTimer::TestReadMs())
+    {
+        using Clock = std::chrono::steady_clock;
+        static std::deque<std::pair<Clock::time_point, HostPadState>> waiting;
+        static HostPadState out{};
+        waiting.push_back({ Clock::now() + std::chrono::milliseconds(ms), s });
+        while (!waiting.empty() && waiting.front().first <= Clock::now())
+        {
+            out = waiting.front().second;
+            waiting.pop_front();
+        }
+        s = out;
+    }
+}
+
 bool SameState(const HostPadState& a, const HostPadState& b)
 {
     return a.buttons == b.buttons && a.leftTrigger == b.leftTrigger &&
@@ -1617,6 +1648,8 @@ void PublishPad(uint32_t userIndex, const HostPadState& fresh)
     const uint32_t packet = pad.packet + 1;
     pad = fresh;
     pad.packet = packet;
+    if (userIndex == 0 && InputTimer::On())
+        InputTimer::HostPublished(packet, TimerPad(fresh));
     if (g_inputTrace)
     {
         // The decoded form, built first so the raw fields can still be printed beside it.
@@ -2667,6 +2700,8 @@ bool Host_WindowInit()
     PreferWaylandWhenOffered();
 
     if (getenv("CW_NO_WINDOW"))
+        InputTimer::Init();          // the window path does it further down; steps b to c still work
+    if (getenv("CW_NO_WINDOW"))
     {
         fprintf(stderr, "[host] CW_NO_WINDOW=1 — headless: no window, no present, and "
                         "XamInputGetState answers with its neutral pad. This is the "
@@ -3409,9 +3444,11 @@ void Host_WindowRun()
     auto lastTitle = std::chrono::steady_clock::now();
     const auto loopStart = lastTitle;
     bool sizedToGuest = false;
+    InputTimer::Init();
 
     for (;;)
     {
+        InputTimer::HostLoop();
         if (const char* why = g_quitReason.load(std::memory_order_acquire))
             Shutdown(why);
 
@@ -3729,6 +3766,8 @@ void Host_WindowRun()
             biggerAxis(merged.thumbLY, kb.thumbLY);
             biggerAxis(merged.thumbRX, kb.thumbRX);
             biggerAxis(merged.thumbRY, kb.thumbRY);
+            if (InputTimer::On())
+                TimeHostInput(merged);
             PublishPad(0, merged);
             PublishPad(1, HostPadState{});
         }

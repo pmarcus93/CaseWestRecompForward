@@ -112,6 +112,7 @@
 #include "../host/settings_menu.h"
 #include "../host/window.h"
 #include "kbm_default_map.h"
+#include "input_latency.h"
 #include "native_kbm.h"
 #include "thread_budget.h"
 #include "ppc_recomp_shared.h"
@@ -925,7 +926,9 @@ extern "C" PPC_FUNC(__imp__sub_82470DC0);
 PPC_FUNC(sub_82470DC0)
 {
     const uint32_t cam = ctx.r6.u32;     // r31 in the callee = the camera state
+    const CameraAngles before = InputLatency_BeforeCamera(base, cam);
     __imp__sub_82470DC0(ctx, base);
+    InputLatency_AfterCamera(base, cam, before);
     // The camera state can live in the physical-alias heap (calibration saw it at
     // 0xA6CCD418), so the upper bound is generous — reject only a wild pointer.
     if (!NativeKbm_Active() || !MouseDeviceActive() ||
