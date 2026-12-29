@@ -37,12 +37,13 @@ int main()
 {
     using namespace PacingGraph;
     std::vector<float> last;
-    Source src = Last(10, last);
+    int late[4];
+    Source src = Last(10, last, late);
     Check(src == Source::Cpu && last.empty(), "nothing is shown before a frame is sampled");
 
     for (int i = 0; i < 20; ++i)
         AddSample(10.0 + i, Source::Cpu);
-    src = Last(5, last);
+    src = Last(5, last, late);
     Check(src == Source::Cpu && last.size() == 5 && last.front() == 25.0f && last.back() == 29.0f,
           "the CPU's last five intervals, oldest first");
 
@@ -56,14 +57,20 @@ int main()
     AddSample(0.0, Source::Cpu);
     AddSample(-1.0, Source::Cpu);
     AddSample(1001.0, Source::Cpu);
-    Last(100, last);
+    Last(100, last, late);
     Check(last.back() == 29.0f, "nonsense intervals are dropped");
 
     AddSample(16.0, Source::Display);
     AddSample(17.0, Source::Display);
-    src = Last(2, last);
+    src = Last(2, last, late);
     Check(src == Source::Display && last.size() == 2 && last.back() == 17.0f,
           "display samples win while they are flowing");
+    AddSample(26.7, Source::Display, 0, LateFrame::Screen);
+    AddSample(26.7, Source::Display, 0, LateFrame::Gpu);
+    Last(4, last, late);
+    Check(last.size() == 4 && late[int(LateFrame::No)] == 2 && late[int(LateFrame::Screen)] == 1 &&
+              late[int(LateFrame::Gpu)] == 1 && !late[int(LateFrame::Game)],
+          "late frames are counted by cause");
 
     const int64_t old = std::chrono::nanoseconds(
         std::chrono::steady_clock::now().time_since_epoch()).count() - 2'000'000'000;

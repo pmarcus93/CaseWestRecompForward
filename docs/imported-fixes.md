@@ -3322,3 +3322,24 @@ the headless title-screen run); real heap-shortage paths (the refusal arm exerci
 check (`NOT VERIFIED`; this session only has headless evidence). Case Zero's measured timings in
 `docs/input-delay-timer.md` and `docs/input-latency.md` remain Case Zero's numbers, not re-measured
 here.
+
+## §60: Real display times on a Mac, and why a frame was late (Case Zero `3d3c1c5`), 2026-12-29
+
+**The defect.** `VK_KHR_present_wait` ends with the GPU in MoltenVK. A frame that was ready in time
+and shown a refresh late was therefore a perfect frame on F5, F6 and in `CW_PACING_LOG`.
+
+| | |
+|---|---|
+| **From** | Case Zero `3d3c1c5` (its #85, after v1.6.0). The full record is its `docs/present-pacing.md` §10 |
+| **Change** | On macOS the samples are Metal's own display times, from `VK_GOOGLE_display_timing`. MoltenVK fills in the time its callback ran when Metal gives none and does not say so, so times are believed only while they lie whole refreshes apart (`host/shown_frames.*`). Otherwise the panels use present calls and say so. Each late frame gets a cause: the game or renderer, the GPU, or the screen (ready in time, shown late) |
+| **Files** | `runtime/host/{shown_frames,pacing_graph,hitch_list}.{h,cpp}`, `runtime/host/{perf_panel,live_panel}.cpp`, `runtime/gpu/vk_renderer.cpp`, `tools/shown_frames_test.cpp`, `tools/perf_panel_test.cpp` |
+| **What differs** | Only names, comments and `perf_panel_test`, which Case Zero does not have and which now checks the count by cause. No guest address is involved |
+| **Not changed** | Frame pacing. Windows and Linux keep their present_wait times and show no causes |
+
+**Checked here** (M4 Pro): `shown_frames_test`, `perf_panel_test`, `perf_stats_test`,
+`present_pacing_test`, `refresh_caps_test`, `settings_menu_test` and `--smoke` pass. With no window
+F5 and F6 are drawn, and both say that there are no display times.
+
+**A control by accident.** In a 60 s fullscreen run at a 75 cap on a 75 Hz screen another
+window was in front of the game. macOS gave no real time for any of 2,259 frames: the reported ones were a
+median 0.04 ms off the refreshes, where real ones were 0.0001 ms off in Case Zero. None was believed.

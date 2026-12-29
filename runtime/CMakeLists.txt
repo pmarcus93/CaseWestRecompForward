@@ -439,6 +439,7 @@ add_executable(cw_runtime
     host/overlay_gen.cpp             # release §0: first-run KB/M overlay generation
     gpu/d3d_draw_stub.cpp
     host/pacing_graph.cpp            # the F6 performance panel: the frame pacing graph, CW_PACING_LOG...
+    host/shown_frames.cpp            # ...which of its times are real on a Mac, and why one is late...
     host/perf_stats.cpp              # ...and the CPU, GPU, memory and heat under it (Case Zero #37)
     host/settings.cpp                # the Visuals panel's persistent store (imported from Case Zero part 60)
     host/settings_menu.cpp           # the rows the launcher and the in-game panel share
@@ -907,6 +908,13 @@ add_executable(present_pacing_test
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/present_pacing_test.cpp
     gpu/present_pacing.cpp)
 target_include_directories(present_pacing_test PRIVATE gpu)
+
+# THE DISPLAY TIMES' CHECK (tools/shown_frames_test.cpp): real ones told from made-up ones, and the
+# cause of a late frame. Exit 1 = a prediction failed.
+add_executable(shown_frames_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/shown_frames_test.cpp
+    host/shown_frames.cpp)
+target_include_directories(shown_frames_test PRIVATE host)
 
 # THE REFRESH-AWARE CAPS' CHECK (tools/refresh_caps_test.cpp): the rung lists, the snap
 # and the menu stepping. Exit 1 = a prediction failed.
