@@ -1872,7 +1872,8 @@ inline bool Is169Perspective(const uint32_t* c)
 //   row2 = p22 * v2 + p23 * (0,0,0,1)                    -> row2.xyz ~ 1.0001*row3.xyz
 //   row3 = v2            (unit; w_clip = z_view)
 // so: unit row3, ||row0||/||row1|| = 9/16 exactly, rows 0/1 orthogonal to row3, and
-// row2.xyz proportional to row3.xyz with factor ~zf/(zf-zn) ~ 1. The shadow orthos
+// row2.xyz proportional to row3.xyz with factor ~zf/(zf-zn) ~ 1 — that is Case Zero's
+// depth; Case West's is reversed and the factor is ~0 (see the test). The shadow orthos
 // and skinning affines fail on row3 = (0,0,0,1) (zero xyz norm) and the six cube
 // face cameras fail on ratio 1:1 — measured in the same dump, entries 2-6/8-14.
 // A_eff/B_eff vary per composite (the game applies a uniform xy zoom on top of the
@@ -1931,11 +1932,23 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
         return 0;
     if (std::fabs(dot3(0, 3)) > 0.01f * n0)      // the right row must be ⊥ the view row
         return 0;
-    const float f = dot3(2, 3);                  // row2.xyz = f * row3.xyz, f ~ p22
-    if (f < 0.9f || f > 1.1f)
+    const float f = dot3(2, 3);                  // row2.xyz = f * row3.xyz, f = p22
+    // CASE WEST'S DEPTH IS REVERSED (near 1, far 0), and Case Zero's is not. The raw projection
+    // here has p22 = -0.0001 and p23 = +0.1, so f is about 0 and the test for 1 below refused
+    // every world draw of this title: 0 composites in a cutscene and in play. The game's own
+    // camera was widened for culling (cpu/camera_fov.cpp) and never narrowed back here, so a wide
+    // screen showed the world stretched sideways. What identifies the reversed row is the sign
+    // of p23, which is row2.w once row3's share is taken out.
+    //
+    // ONLY ON A WIDE SURFACE. 16:10 has the same defect and was to stay as it is; at 16:9 the
+    // patch does not run. CW_VK_XFORM_NO_REVERSED=1 is the control arm.
+    static const bool noReversed = EnvOn("CW_VK_XFORM_NO_REVERSED");
+    const bool reversed = std::fabs(f) < 0.01f && m[11] - f * m[15] > 0.0f && !noReversed &&
+                          WideMode();
+    if (!reversed && (f < 0.9f || f > 1.1f))
         return 0;
     for (int i = 0; i < 3; i++)
-        if (std::fabs(m[8 + i] - f * m[12 + i]) > 0.01f)
+        if (std::fabs(m[8 + i] - f * m[12 + i]) > (reversed ? 0.001f : 0.01f))
             return 0;
     bEff = n1;
     return 2;
@@ -1957,11 +1970,12 @@ inline int SceneXformForm(const uint32_t* c, float& bEff)
 // reported). Cameras that are NOT over-widened (minigames, the main menu's
 // backdrop) come out as a constant-horizontal 21:9 CROP, whose visible region the
 // game's frustum always covers. In-game cutscenes used to be cropped this way too
-// and are framed at 16:9 since 2026-12-28 (g_cineFraming). Row1 scales WHOLE (translation
+// and are framed at 16:9 now (g_cineFraming). Row1 scales WHOLE (translation
 // component included — row1 = B * v1-with-translation).
 //
 // NARROW MODE (part 108, 16:10 — the Steam Deck's own panel) IS THE SAME DESIGN WITH
-// THE AXES SWAPPED, and k < 1 there. RAW form: MULTIPLY B (the y scale) by k — the
+// THE AXES SWAPPED, and k < 1 there. (On Case West only its raw half runs: the world is not
+// recognised at 16:10, see SceneXformForm.) RAW form: MULTIPLY B (the y scale) by k — the
 // 16:9 frame occupies the central 9/10 of the height at full width, so the UI is
 // letterboxed rather than cropped at the flanks, and a frontend scene reveals a band
 // at top and bottom the way wide mode reveals the flanks. COMPOSITE form: DIVIDE ROW0

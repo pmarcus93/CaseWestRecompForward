@@ -13,8 +13,9 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - On Mac, a new setting, MetalFX Upscaling, makes the picture sharper when the window is larger than the
   resolution you picked. It is on at first, and you can turn it off at any time under Display, without a restart. While
   it is on, picking a resolution no longer changes the size of the window.
-- On ultrawide screens, cutscenes are no longer zoomed in. They now fill the screen with the whole height of every
-  shot, instead of losing the top and bottom, and show more at the sides.
+- On ultrawide screens, the world is no longer stretched sideways, in play and in cutscenes.
+- On ultrawide screens, cutscenes fill the screen with the whole height of every shot, and show more at the
+  sides.
 - On ultrawide screens, a fix from Case Zero for the view stretching for a moment when the camera is pushed close to
   Chuck in a tight space. Nobody has seen it at work in this game yet.
 - On ultrawide screens, the face of Chuck's watch is no longer squeezed.

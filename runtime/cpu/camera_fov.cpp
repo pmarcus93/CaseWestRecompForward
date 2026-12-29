@@ -180,7 +180,8 @@ PPC_FUNC(sub_8246D1A0)
         // own frustum then covers the wide view's horizontal exactly — and the
         // renderer's composite patch narrows the projection back, so the PICTURE is
         // unchanged while the CULLING covers all of it. In narrow mode (16:10) the same
-        // accessor returns 1/k > 1 and the axes swap; the mechanism is identical.
+        // accessor returns 1/k > 1 and the axes swap. There the renderer does NOT narrow it
+        // back yet on this title: docs/imported-fixes.md §64.
         const float wideK = VkRenderer_WideFovFactor();
         std::lock_guard<std::mutex> lock(mu);
         auto it = baseBits.find(ctx.r3.u32);
