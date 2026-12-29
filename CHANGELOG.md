@@ -5,6 +5,8 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [Unreleased]
 
+- Zombie detail now starts at 1.0, the original game's level, on every system. It was 2.0 except on
+  the Steam Deck. If the game has already saved your settings, yours stays as it is.
 - On Mac, the performance panel (F6) now shows when each frame really reached the screen. Before, it
   could miss a dropped frame. A new line says whether late frames were the game, the graphics chip or
   the screen.

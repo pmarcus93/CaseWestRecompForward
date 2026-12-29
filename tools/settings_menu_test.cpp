@@ -199,7 +199,7 @@ static void Values()
         Press(kLeft, m, c);
     Check(Saved("crowd_lod_x10=5") && Value(Row::ZombieDetail, m) == "0.5", "and at 0.5");
     Outcome o = Press(kY, m, c);
-    Check(o.changed == Row::ZombieDetail && Saved("crowd_lod_x10=20"), "reset puts back the default");
+    Check(o.changed == Row::ZombieDetail && Saved("crowd_lod_x10=10"), "reset puts back the default, 1.0");
 
     Load("fov=30\ncrowd_lod_x10=50\n");
     const Machine panel = Screen(1920, 1080, true);

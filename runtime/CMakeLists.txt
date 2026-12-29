@@ -394,7 +394,7 @@ add_executable(cw_runtime
     cpu/zombie_heap.cpp              # mods: the Zombie heap grown from the SW Texture heap (CW_ZOMBIE_HEAP_GROWTH_MB=16; off by default)
     cpu/stream_heap.cpp              # the Streaming world heap +8 MiB, from the same heap (CW_STREAM_HEAP_GROWTH_MB=0); address derived here
     cpu/zombie_variant_names.cpp     # Case Zero 78632f1: classify misplaced zombie body-variant digits; function re-derived here
-    cpu/crowd_lod.cpp                # Case Zero 5cb3781 (imported 2026-10-14): ZOMBIE DETAIL — the crowd LOD scale, default 2.0 — the option accessor re-derived here
+    cpu/crowd_lod.cpp                # Case Zero 5cb3781 (imported 2026-10-14): ZOMBIE DETAIL — the crowd LOD scale — the option accessor re-derived here
     cpu/world_lod.cpp                # Case Zero f161cd7 (imported 2026-10-14): WORLD DETAIL — static-geometry LOD distance scale, default 2.0 — the two accessors re-derived here
     kernel/klog.cpp
     kernel/memory.cpp
