@@ -3236,3 +3236,89 @@ fullscreen need a window.
 "PLAY ONLINE" at the right of the screen in a debug jump is the default text of the mission list
 (`IDS_BACKEND_ONLINE` in `hud_missions.txt`). It showed in levels opened by a jump. With a save loaded, the
 case name was in its place.
+
+## §59: The live tuning panel on Dear ImGui, the input delay timer and input timing (Case Zero v1.6.0), 2026-12-29
+
+Backported Case Zero Recomp Forward v1.6.0's development live tuning panel (`CW_LIVE_PANEL=1`,
+F5 / Shift+F5) and the prerequisites it needs to compile and run here. Dear ImGui 1.93.1 is
+vendored under `runtime/thirdparty/imgui` as one translation unit in the `cwimgui` namespace, the
+F6 performance panel is redrawn with it, and the CPU-rasterised panel and its `panel_blend` shader
+are removed.
+
+| | |
+|---|---|
+| **Case Zero source** | Unsaved settings values: `ace5f2c`. Input timing and quick camera: `4c0c514`, `55c7c54`, `3c6bc00`, `c283ceb`, `2adcd07`, `fee6c19`, `9562f1b`, `42dee2b`. Vendor and Dear ImGui layer: `941c2db`, `4c34566`, `4762b4f`, `3b65227`. Panel tabs and instruments: `8eafd32`, `39b1da3`, `81029c6`, `8d89532`, `d8f8edf`, `95606c2`. Performance panel on Dear ImGui: `8c3320b`, `de2b383`, `ba87328`. (This repo's commits name the same hashes.) |
+| **Files** | `runtime/thirdparty/imgui`, `runtime/host/dear_imgui.*`, `runtime/gpu/imgui_layer.*`, `runtime/host/{live_panel,perf_panel,hitch_list,input_timer,frame_start}.{h,cpp}`, `runtime/cpu/{input_latency,input_timer_guest,live_values,live_zone,hitch_recorder}.cpp`, `runtime/host/{metal_hud.h,metal_hud_mac.mm}`, plus the hooks in `vk_renderer.cpp`, `window.cpp`, `imports.cpp`, `vd.cpp`, `pm4.cpp`, `pump_split.*`, `debug_tunables_cw.cpp`, `heap_watch.cpp`, `camera_fov.cpp`, `native_kbm.cpp`, `audio_ask.cpp`, `guest_thread.cpp`, `fence_wait.cpp`, `kernel/{file_imports.cpp,heap.*,vfs.h}`, `host/{memory_log.*,pacing_graph.*,perf_stats.h}`. |
+| **Manual** | `docs/live-panel.md`, `docs/input-delay-timer.md`, `docs/input-latency.md`. |
+
+### What differs here
+
+- **Out of scope and not offered:** ultrawide cutscene/watch/tight-space fixes and the live panel's row; the macOS frames-in-flight-under-cap default change; the zombie-detail default 1.0; Windows exe icon/version; RecompLauncher; Case Zero-only speedrun block, co-op/online, iPad/MetalFX, RT shaders and game-state name.
+- **Case West defaults stay as they were:** the fresh-run settings file, `perf_panel=0`, `quick_camera=0`, `metal_hud=0`, MSAA 2x and the current macOS frames-in-flight count are unchanged. A fresh run with no live panel creates no ImGui context and allocates no extra frame slots; F5 does nothing.
+- **No rows Case West does not have:** the Numbers tab has frame cap, VSync, frames in flight, resolution, MSAA, zombie detail, shadows, FOV, quick camera, camera follow, shadow bias and mouse sensitivity. It omits world detail, brightness, MetalFX and ultrawide cutscenes because Case West has no such setting or the feature is out of scope here.
+- **No speedrun/state label:** `speedrun_block` does not exist here. Long frames use the neutral state label `?` and are treated as playing.
+- **Quick camera and Metal overlay** are new settings rows (default off) from §58's settings commit; `CW_QUICK_CAMERA` and `MTL_HUD_ENABLED` lock their rows. `MTL_HUD_ENABLED` also locks the live panel's Metal overlay box.
+- **The F5/F6 drawing seam** is `gpu/imgui_layer.*` with dynamic rendering; it asks for `COLOR_ATTACHMENT` only when the live panel is enabled or F6 is shown. In a headless run (`CW_NO_WINDOW=1`) the panels are drawn on a copy of the frame before the readback instruments.
+
+### Case West guest seams re-derived on this image
+
+Every address below was found on Case West's `default_image.bin`; Case Zero numbers are shown only
+for provenance. `tools/shape_match.py` was run against the Case Zero image as the sibling oracle,
+and call-graph/disassembly evidence is recorded in the source file headers.
+
+| seam | Case Zero | Case West | evidence |
+|---|---|---|---|
+| named-property binder (type 1 float, 2 whole, 4 flag) | `82375518` | `8236F648` | shape_match 1.000 unique (39 instructions); thunks `82395A88/98/A8`; parser `82395B38` with the 1/2/4 switch and type table at `0x8203D808`; `kTried` names `FOV` and `PoleLength_Base` (`0x8205E940`) exist. Hooked in `cpu/camera_fov.cpp`. |
+| allocator (size r3, flags r4, heap r5; returns block in r3) | `8277E778` | `82791878` | existing `heap_watch.cpp` hook; argument/return verified by disassembly. `LiveValues_Allocated` called after each return. |
+| free(block) | `82774CF8` | `82788D88` | 0x38-stride heap slot table at `0x82AA1F8C`, heap lock `0x82AA1B90`, header tags `0x5246`/`0x5355`; 62 callers. Drops named values inside the block under the same lock. |
+| streamed-texture maker (size out-pointer r8; returns 0 = left out) | `827CEE78` | `8276A9F8` | caller `8276DA68` is the "Over budget!" handler (`0x820AC5B8` at `8276DBFC`), calls `82788F28`; signature confirmed by `r8` saved to `r24` and `stw r3,0(r24)`; heap chosen by `821D58A8(3)`. |
+| largest-free-piece / room check | `8277C1A8` | `82788F28` | existing `heap_watch.cpp` helper; `CW_TEXTURE_REFUSE=N` forces `r3=0` only during the maker call. |
+| out-of-memory assert | `8277AEE8` | `8278ED00` | existing hook; only callers `82790438`, `82790560`; every call is a failed allocation. |
+| heap lock / total free | `0x82A8...` | lock `0x82AA1B90` (`8285B3E0`/`827772E8`), sizes `0x82A88180`, names `0x82A055A0`, free `82788FE0` | existing `heap_watch.cpp`. |
+| input: main loop / queue drain / draw handoff / draw frame | `825D2610`, `82806E28`, `827CC770`, `827D2FC0` | `825A4ED0`, `82801760`, `82767E08`, `8276EF98` | main loop first 17 instructions exact then +17; queue drain shape_match 1.000 unique; handoff/draw same offsets (`kPendingSamples=9876`, `kPendingCount=9132`, `kUserIndex=9236`, sample 16 bytes, max 32; frame counter `+0xB50`) and whole 174-instruction draw body matches. |
+| controller poll / stick camera | `82806600`, `8246F9A8` | `82800F38`, `82470DC0` | shape_match 1.000 unique poll; camera offsets `+0x50` time step, `+0x70/0x74` yaw/pitch, stays-behind global `0x82A73A38`. Camera hook already in `native_kbm.cpp`. |
+| input latency timer / frame-start | — | same four guest functions | `CW_INPUT_FRESH=0` skips the poll; `CW_INPUT_WAIT=0` skips `FrameStart::Wait`; `FrameStart` reads hold time from the wait before the swap (`pm4.cpp`). |
+| Profiler_Submit / load callbacks (files) / wait audio param / wait audio thread | `8276B5F8`, `82771D70`, `8270FFD0`, `82753D00` | `8277E0F0`, `827852E0`, `8279B778`, `827DEB50` | shape_match 1.000 unique (15/92/64/139 instructions). `827DEB50` is already strongly hooked in `audio_ask.cpp`; the recorder now folds its timing in there instead of a second hook. |
+| load callbacks (archives) / wait for a file | `82778108`, `8276D588` | `8278C870`, `827806E8` | `8278C870` is the next direct call after `827852E0` in all five matching callers; `827806E8` shape_match 1.000 unique over 29 instructions. |
+| finish streamed asset (type top nibble at +4) | `8226D4C8` | `82275DE0` | callee `82270C60` is 1.000 match of `822681E8`; only `82275DE0` calls it twice; same type dispatch 3/6/8/9/10 and caller pair `82276320`/`82278950`. |
+| wait until renderer idle | `827C4DF8` | `82760970` | documented in `docs/renderer-idle-wait.md`: same event offsets `+0x9BC`/`+0x9B8` and signal/wait calls; 47 vs 45 instructions and 79 vs 74 callers. Case West has no `Vd_IdleWait` seam, so this is timed only. |
+| game update half / zombie manager | `824A1EC8`, `8243F010` | `824A46A8`, `824436C8` | `renderer-idle-wait.md` caller correspondence; zombie manager shape_match 1.000 unique. |
+| fenced ring wait | `82845160` | `825B5FB8` | existing `fence_wait.cpp`; device fields `+0x2A9C` issued, `+0x2A90` fence pointer. |
+| live zone | `82272128` / `8226CB60` / `82271550` | `8227A9D0` / `82275410` / `82279E68` | `82275410` is same manager with `+0x134` count, `+0x138` entries stride 0x84, `+0x6C` state, `+0x68` flags; `82279E68` is 1.000 unique match of `82271550` and gives `+0x834C` zone slot, `+0x3F0` slot record, `+0x910` volume pointer, `+0x120/+0x124` count/list, `0xD0` stride and `+0x80` sphere. |
+| debug switches | existing `debug_tunables_table.inc` | 41 named bytes via `CustomBoolAddress` | table names/addresses already here; live panel reads/writes the same bytes. |
+| time of day | — | flag `0x82A7459E`, pinned hour `0x82A74188` | flag is the `disable_time_of_day` tunable; writer `824A714C`, readers `82498AAC`/`82587E74`. |
+| mission clock / player | — | root `*(0x82A73DE0)` → `+0x2C` (`82484588`) → `+0x80` → `+0x48`; fields `+0x14/+0x18/+0x1C/+0x20`; player vtable `0x8205A900`, position `+0x1C/+0x20/+0x24` via `8247C860` | `82160168` is 1.000 unique match of CZ `82160078`; `82476EC8` 1.000 match; `824849F8` returns the three position words; `8247C860` lookup chain verified in `82591974..`. The panel validates ranges and vtable before using them. |
+| Pacing graph / F6 metrics | — | existing renderer stats | F6 panel on Dear ImGui reads `PerfStats::Read()` and `PacingGraph::Recent/Last`; the old CPU rasteriser was removed. |
+
+### Switches and control arms
+
+`CW_LIVE_PANEL=1` enables the panel; `CW_LIVE_PANEL_KEYS=START_S:STEP,...` drives scripted keys
+(500 ms apart; the first step is at `START_S` seconds after the first headless draw). `CW_INPUT_TIMER`,
+`CW_INPUT_WAIT=0`, `CW_INPUT_FRESH=0`, `CW_QUICK_CAMERA`, `CW_TEXTURE_REFUSE=N`, `CW_LIVE_VALUES=S:NAME=VALUE`,
+`CW_PACING_GRAPH=1`, `CW_HITCH_LOG`, `CW_HITCH_INJECT`, `CW_IDLE_INJECT`, `CW_NO_WINDOW=1` and
+`MTL_HUD_ENABLED=1` keep their Case Zero meanings under `CW_*`. Without `CW_LIVE_PANEL=1`, F5 and
+Shift+F5 do nothing, no ImGui context or layout file is made, and no extra frame slots are allocated.
+
+### Checks run here (2026-12-29, M4 Pro, headless, 1280x720, 30 fps cap, MSAA 1x, no audio out)
+
+| check | result |
+|---|---|
+| `cw_runtime --smoke` | `OK: every generated symbol resolved` (58,692 entries), exit 0 |
+| `settings_menu_test` | PASS (0 failed), including the new unsaved-value, quick-camera and metal-overlay checks |
+| `perf_panel_test`, `perf_stats_test`, `present_pacing_test`, `refresh_caps_test` | all PASS |
+| live panel headless run (34 s; F5, tabs, Quick camera, Shift+F5, F5 close/escape; real assets) | 0 guest faults; `[imgui] Dear ImGui 1.93.1 ready, format 37`; `[input-timer] ON`; `[live-panel] Quick camera, side A: ... quick_camera=1`; `switched, side B: ... quick_camera=1`; `Quick camera, side B: ... quick_camera=0`; frame dumps show Settings/Memory/Scene tabs and the changed value marked "Changed here, not saved."; `cw_settings.txt` byte-identical; no preset file written; `live_panel_layout.ini` written beside the settings |
+| F5 with `CW_LIVE_PANEL` unset (24 s, same keys) | 0 `[imgui]`/`[live-panel]`/`[input-timer]` lines, 0 guest faults, `cw_settings.txt` unchanged, no `live_panel_layout.ini`, 5 `[fps]` lines |
+| F6 with no window (`CW_PACING_GRAPH=1` vs off) | off: no `[imgui]`; on: `[imgui] Dear ImGui 1.93.1 ready, format 37`, `[pacing] present_wait unavailable ...` then the panel drawn over every frame; frame dump shows the F6 panel with readings and icon boxes; 0 guest faults, settings unchanged |
+| control arms in one panel run (`CW_INPUT_WAIT=0 CW_INPUT_FRESH=0 CW_QUICK_CAMERA=0 MTL_HUD_ENABLED=1`) | `[frame-start] CW_INPUT_WAIT=0: ...`, `[input] CW_INPUT_FRESH=0: ...`, `[input-timer] ON`, `[live-panel] on`, 0 guest faults, settings unchanged; frame dump shows Quick camera and Metal overlay rows locked/greyed |
+| streamed-texture refusal (`CW_TEXTURE_REFUSE=1`) | six `[gameheap] a texture was left out: heap 0 "Primary heap" has no piece of 4096 bytes ...` lines, then the log stops counting at the cap; 0 guest faults, settings unchanged |
+| synthetic press through the input timer (`CW_FAKE_PRESS_SEQ`) | `[input-timer] #1 A (synthetic, no step a) a-b N/A, b-c 108.0, c-d N/A, total N/A ms | b-c: taken 12.2, frame 0.9, draw starts 31.0, swap written 31.9, submitted 32.0 | title frame 259, 4 queued samples` |
+| hitch recorder | `[longframe] ... The game's own frame: ...; wait until the renderer is idle: ...; Update: ...; wait for a file: ...` — Profiler_Submit, renderer-idle wait and file-wait hooks all engaged on the real boot |
+
+**Unexercised here (recorded rather than claimed):** live named-value change and Values-tab
+editing (no level object/registration at the title screen; the binder hook and block tracking are
+in place and compile); live zone/player position and mission clock/time-of-day (no level loaded in
+the headless title-screen run); real heap-shortage paths (the refusal arm exercises the counter and
+`[gameheap]` path, not a real full heap); a windowed monitor/pad sitting and the full-screen visual
+check (`NOT VERIFIED`; this session only has headless evidence). Case Zero's measured timings in
+`docs/input-delay-timer.md` and `docs/input-latency.md` remain Case Zero's numbers, not re-measured
+here.

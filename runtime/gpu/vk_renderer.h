@@ -130,6 +130,12 @@ int VkRenderer_RtUnavailableReason();
 // own 16:9 CULLING frustum covers the 21:9 view, and the renderer narrows the
 // projection back vertically. Depends only on settings/env, safe before init.
 float VkRenderer_WideFovFactor();
+// Frames in flight. The live panel can change them during the run: the count asked for, the
+// most there can be (1 = an instrument holds it), and a change, applied at the next frame
+// boundary. Callable from any thread; 0 before init.
+int VkRenderer_FramesInFlight();
+int VkRenderer_FramesInFlightMax();
+void VkRenderer_RequestFramesInFlight(int n);
 // The EDRAM sample count this run is rendering with (1/2/4; 0 before init) — part
 // 108's panel row compares the persisted setting against it.
 int VkRenderer_MsaaSamples();

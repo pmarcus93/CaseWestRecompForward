@@ -22,6 +22,7 @@
 #include <mutex>
 
 #include "guest_thread.h"
+#include "hitch_recorder.h"
 
 extern "C" PPC_FUNC(__imp__sub_827EEDE0);   // the Audio Thread's loop, r3 = the audio system
 extern "C" PPC_FUNC(__imp__sub_8279BC68);   // one turn of the wait: housekeeping, then 1 ms
@@ -86,10 +87,18 @@ void Trace(Clock::duration took)
 PPC_FUNC(sub_827DEB50)
 {
     static const bool trace = getenv("CW_AUDIO_ASK_TRACE") != nullptr;
-    const auto start = trace ? Clock::now() : Clock::time_point();
+    const bool timed = trace || HitchRecorder::On();
+    const auto start = timed ? Clock::now() : Clock::time_point();
     __imp__sub_827DEB50(ctx, base);
-    if (trace)
-        Trace(Clock::now() - start);
+    if (timed)
+    {
+        const auto took = Clock::now() - start;
+        if (trace)
+            Trace(took);
+        if (HitchRecorder::On())
+            HitchRecorder::WaitForAudioThread(
+                base, std::chrono::duration<double, std::milli>(took).count());
+    }
 }
 
 PPC_FUNC(sub_827EEDE0)

@@ -44,6 +44,7 @@
 #include "../cpu/thread_budget.h"
 #include "../cpu/thread_counters.h"
 #include "../cpu/timebase.h"
+#include "../host/input_timer.h"
 #include "../host/window.h"
 #include "pm4.h"
 #include "vk_renderer.h"
@@ -421,7 +422,8 @@ void Consume(uint64_t limit)
                 const uint32_t front = g_log[(t + 1) & kLogMask];
                 const uint32_t w = g_log[(t + 2) & kLogMask];
                 const uint32_t hh = g_log[(t + 3) & kLogMask];
-                t += 4;
+                InputTimer::SwapReached(g_log[(t + 4) & kLogMask]);
+                t += 5;
                 VkRenderer_OnSwap(g_base, front, w, hh);
                 ThreadCounters::Frame();
                 ThreadCounters::Tick("cw-draw");
@@ -713,15 +715,16 @@ void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth)
     Publish();
 }
 
-void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height)
+void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height, uint32_t timerTag)
 {
     ThreadCounters::Tick("cw-pump");
-    uint32_t* p = Reserve(4);
+    uint32_t* p = Reserve(5);
     p[0] = kSwap;
     p[1] = frontBuffer;
     p[2] = width;
     p[3] = height;
-    g_head += 4;
+    p[4] = timerTag;
+    g_head += 5;
     ++g_stats.ops;
     Publish();
 }

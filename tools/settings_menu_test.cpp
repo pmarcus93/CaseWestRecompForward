@@ -64,10 +64,12 @@ static void Load(const std::string& lines)
         << "\nvsync=" << d.vsync << "\nshadow_tier=" << d.shadowTier << "\nmsaa=" << d.msaa
         << "\nfps_cap=" << d.fpsCap << "\nfov=" << d.fov << "\nrt_shadows=0\ncrowd_lod_x10="
         << d.crowdLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmouse_sens="
-        << d.mouseSens << "\nlanguage=" << d.language << "\ncontroller_layout="
+        << d.mouseSens << "\nquick_camera=" << d.quickCamera
+        << "\nlanguage=" << d.language << "\ncontroller_layout="
         << int(d.padLayout) << "\nperf_panel=" << d.perfPanel
         << "\nperf_panel_corner=" << int(d.perfPanelCorner) << "\nperf_panel_wide="
-        << d.perfPanelWide << "\nperf_panel_opacity=" << d.perfPanelOpacity << "\n" << lines;
+        << d.perfPanelWide << "\nperf_panel_opacity=" << d.perfPanelOpacity
+        << "\nmetal_hud=" << d.metalHud << "\n" << lines;
     Settings_Load(g_file.string());
 }
 
@@ -263,12 +265,42 @@ static void Values()
     Load("perf_panel_opacity=60\n");
     Check(Settings_PerfPanelOpacity() == 100, "an opacity the menu does not have is refused");
 
+    // Quick camera: off by default, and CW_QUICK_CAMERA locks the row.
+    Load("");
+    Check(!Settings_QuickCamera() && Value(Row::QuickCamera, m) == "OFF",
+          "quick camera starts off");
+    c = At(Row::QuickCamera, m);
+    Press(kRight, m, c);
+    Check(Saved("quick_camera=1") && Settings_QuickCamera() &&
+              Value(Row::QuickCamera, m) == "ON",
+          "quick camera turns on and is saved");
+    Env("CW_QUICK_CAMERA", "0");
+    Check(Press(kRight, m, c).changed == Row::Count && Look(Row::QuickCamera, m, c).tag,
+          "CW_QUICK_CAMERA locks the quick camera row");
+    Env("CW_QUICK_CAMERA", nullptr);
+
+    // Apple's overlay: a row on a Mac only, and the system's when its own variable is set.
+    Load("");
+    Check(Selected(m, At(Row::MetalHud, m)) != Row::MetalHud,
+          "no metal overlay row where there is no Metal");
+    m.metalHud = true;
+    c = At(Row::MetalHud, m);
+    Press(kRight, m, c);
+    Check(Saved("metal_hud=1") && Value(Row::MetalHud, m) == "ON", "the metal overlay is saved");
+    Env("MTL_HUD_ENABLED", "1");
+    Check(Press(kRight, m, c).changed == Row::Count && Saved("metal_hud=1"),
+          "MTL_HUD_ENABLED locks the metal overlay row");
+    Env("MTL_HUD_ENABLED", nullptr);
+    m.metalHud = false;
+
     // Every row, both directions, as far as it goes and one more.
     Load("");
     m = Screen(2560, 1440, false);
     for (int r = 0; r < int(Row::Count); ++r)
     {
         const Row row = Row(r);
+        if (row == Row::MetalHud)
+            m.metalHud = true;
         if (row > Row::PerfPanel)
             Settings_SetPerfPanel(true);   // its options move only while it is on
         c = At(row, m);
@@ -319,7 +351,8 @@ static void Values()
                Settings_ShadowBiasX100() == 100 && Settings_MouseSens() == 8 &&
                Settings_Language() == 5 && Settings_PadLayout() == CzPadLayout::Auto &&
                !Settings_PerfPanel() && Settings_PerfPanelCorner() == CzPanelCorner::BottomLeft &&
-               Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 100;
+               Settings_PerfPanelWide() && Settings_PerfPanelOpacity() == 100 &&
+               !Settings_QuickCamera() && !Settings_MetalHud();
     };
     Check(kept(), "an old settings file loads with every value kept");
     const auto written = fs::last_write_time(g_file);
@@ -687,6 +720,7 @@ static void Layout(const char* dump)
                 m.padPrompts = variant & 2;
                 m.padLayout = CzPadLayout(layout);
                 m.padDetected = variant & 2 ? m.padLayout : CzPadLayout::Auto;
+                m.metalHud = true;
                 if (variant & 8)     // everything differs from what is running
                 {
                     m.runningW = inGame ? 2560 : 0;
@@ -755,6 +789,46 @@ static void Layout(const char* dump)
           " with text or boxes that do not fit");
 }
 
+// The live panel's values (Settings_Unsaved): in force, and in the file only when asked.
+static void Unsaved()
+{
+    std::printf("values set and not saved\n");
+    Load("fps_cap=60\nmsaa=2\n");
+    Settings_SetFov(3);
+    const std::string before = ReadAll(g_file);
+    {
+        Settings_Unsaved unsaved;
+        Settings_SetFpsCap(120);
+        Settings_SetMsaa(4);
+        Settings_SetInternalRes(1920, 1080);
+    }
+    Check(Settings_FpsCap() == 120 && Settings_Msaa() == 4, "the values are in force");
+    Check(ReadAll(g_file) == before && Settings_HasUnsaved(), "the file is untouched");
+    // The player changes something else: only that reaches the file.
+    Settings_SetFov(5);
+    Check(Saved("fov=5") && Saved("fps_cap=60") && Saved("msaa=2") && !Saved("res_w=1920"),
+          "a later save of another row leaves them out");
+    // The same row, set by the player after the panel: theirs is what is saved.
+    Settings_SetFpsCap(30);
+    Check(Saved("fps_cap=30") && Saved("msaa=2"), "the player's own change of the row is saved");
+    Settings_DropUnsaved();
+    Check(Settings_Msaa() == 2 && Settings_FpsCap() == 30 && Settings_Fov() == 5 &&
+              !Settings_HasUnsaved(), "going back gives what the file holds");
+    {
+        Settings_Unsaved unsaved;
+        Settings_SetMsaa(4);
+    }
+    Settings_KeepUnsaved();
+    Check(Saved("msaa=4") && !Settings_HasUnsaved(), "keeping them writes them");
+    // Its sliders and lists: the same range and text as the menu's own rows.
+    const Machine m;
+    const Scale s = ScaleOf(Row::ZombieDetail, m);
+    PutValue(Row::ZombieDetail, s.hi + 100, m);
+    Check(ScaleOf(Row::ZombieDetail, m).now == s.hi && s.step > 0, "a value stays in its range");
+    PutValue(Row::Msaa, 1, m);
+    Check(Settings_Msaa() == 2 && ValueText(Row::Msaa, 1) == "2X", "a list's value and its text");
+}
+
 int main(int argc, char** argv)
 {
     // The runtime's own log lines go to stderr; this program's results to stdout.
@@ -772,6 +846,7 @@ int main(int argc, char** argv)
     Mouse();
     Stick();
     ClosingPress();
+    Unsaved();
     Layout(dump);
     std::error_code ec;
     fs::remove(g_file, ec);

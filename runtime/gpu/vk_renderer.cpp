@@ -12,11 +12,13 @@
 #include "vk_bringup.h"
 #include "../host/pacing_graph.h"
 #include "../host/perf_stats.h"
+#include "../host/input_timer.h"
+#include "../host/live_panel.h"
+#include "imgui_layer.h"
 #include "shader_translator.h"
 #include "drawid_ps_spv.h"
 #include "null_ps_spv.h"   // CW_VK_NULL_PS (part 106's measurement arm)
 #include "gamma_ramp_spv.h" // CW_VK_GAMMA_RAMP=1 (the DC_LUT display ramp, OFF by default)
-#include "panel_blend_spv.h"
 #include "xenos.h"
 #include "../host/memory_log.h"
 #include "../kernel/xlive_overlay_glue.h"
@@ -5126,17 +5128,10 @@ struct SwapchainState
     // operator saw it as "issue appearing at the top of debug menu from time to time";
     // the other half of it, silently, was TEXTURES getting overlay bytes.
     Buffer overlayStage;
-    // The F6 panel (host/pacing_graph.h), rasterised on the CPU. At 100% opacity it is
-    // copied into the swapchain image; below that PanelBlend_Draw draws it there. One
-    // upload buffer per frame slot plus one, so the CPU never rewrites bytes a frame
-    // still in flight is copying from. Allocated the first time the graph is shown.
-    Buffer graphStage[kMaxFramesInFlight + 1];
-    uint32_t graphSlot = 0;
     // Drawing into the swapchain's images takes a usage bit only that needs, so it is asked
-    // for the first time the panel is translucent, and kept from then on.
+    // for the first time the performance or the live panel can be shown, and kept from then on.
     bool wantDrawable = false;        // asked for
     bool drawable = false;            // this swapchain has it
-    std::vector<VkImageView> views;   // one per image, made when first drawn into
     // The frame BEHIND the panel, captured one frame earlier so the blend has something
     // to blend against. See the composite for why a frame of staleness is the right price.
     Image bgImage;
@@ -5183,6 +5178,9 @@ struct Renderer
     FrameSlot frames[kMaxFramesInFlight];
     uint32_t frameSlot = 0;
     uint32_t framesInFlight = 1;
+    // How many of `frames` have their buffers: `framesInFlight`, or the most there can be when
+    // the live panel may change that during the run (ApplyFramesInFlight).
+    uint32_t frameSlots = 1;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     bool recording = false;
@@ -8472,6 +8470,10 @@ void Pace_Collect()
                     (unsigned long long)R->pw.doneNs[e.waitId % 64].load(),
                     (unsigned long long)g_gpuNsOfFrame, (unsigned long long)P.refreshNs);
         }
+        for (uint32_t i = 0; i < n && InputTimer::On(); ++i)
+            InputTimer::Displayed(t[i].presentID,
+                                  PresentPacing::ClockToNs(P.clock, t[i].actualPresentTime),
+                                  PresentPacing::ClockNowNs(P.clock));
         for (uint32_t i = 0; i < n; ++i)
             Pace_Observe(PresentPacing::ClockToNs(P.clock, t[i].actualPresentTime),
                          PresentPacing::ClockToNs(P.clock, t[i].desiredPresentTime));
@@ -16435,6 +16437,30 @@ void OrderGateCheck();
 
 void ApplyPendingRenderScale();   // defined with the other public-seam appliers below
 
+int RetireOldestFrame();
+std::atomic<uint32_t> g_fifWant{ 0 }, g_fifMax{ 0 };
+
+// FRAMES IN FLIGHT, CHANGED DURING THE RUN (the live panel). The count is the ring's modulus
+// and the divisor of the arenas, so it may only change with the ring empty: every frame still
+// out is retired in order (its guest write-backs are owed to the title), the GPU is idle, and
+// the ring restarts at slot 0. Nothing is allocated; `frameSlots` covers every count offered.
+// One stall of a few frames per change, at the boundary where the arenas already grow.
+void ApplyFramesInFlight()
+{
+    const uint32_t want = g_fifWant.load(std::memory_order_relaxed);
+    if (want == R->framesInFlight || want < 1 || want > R->frameSlots)
+        return;
+    for (uint32_t i = 0; i < R->framesInFlight; ++i)
+    {
+        RetireOldestFrame();
+        R->frameSlot = (R->frameSlot + 1) % R->framesInFlight;
+    }
+    vkDeviceWaitIdle(R->device);
+    fprintf(stderr, "[vk] frames in flight: %u -> %u LIVE\n", R->framesInFlight, want);
+    R->framesInFlight = want;
+    R->frameSlot = 0;
+}
+
 void BeginFrame()
 {
     if (R->recording)
@@ -17153,6 +17179,13 @@ void PresentWait_Thread()
             P.doneNs[id % 64].store(PresentPacing::ClockNowNs(R->pace.clock));
             P.lastDoneNs.store(nowNs, std::memory_order_relaxed);
             P.lastDoneId.store(id, std::memory_order_release);
+#if !defined(__APPLE__)
+            // Only where nothing better reports the display time (TimerPresentId).
+            if (InputTimer::On() && !(R->pace.swapchainReady &&
+                                      R->pace.backend ==
+                                          Renderer::Pace::Backend::DisplayTiming))
+                InputTimer::Displayed(id, nowNs, SteadyNs(std::chrono::steady_clock::now()));
+#endif
             const uint64_t waited = nowNs > postNs ? nowNs - postNs : 0;
             P.latencySumNs.fetch_add(waited, std::memory_order_relaxed);
             P.latencyCount.fetch_add(1, std::memory_order_relaxed);
@@ -17220,9 +17253,6 @@ void DestroySwapchainObjects()
         if (sem) vkDestroySemaphore(R->device, sem, nullptr);
     R->swap.renderSem.clear();
     R->swap.acquireSem.clear();
-    for (VkImageView view : R->swap.views)
-        if (view) vkDestroyImageView(R->device, view, nullptr);
-    R->swap.views.clear();
     R->swap.images.clear();
     R->swap.everPresented.clear();
     // The present-wait waiter must not be inside vkWaitForPresentKHR on the swapchain
@@ -17372,13 +17402,17 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
             fprintf(stderr, "[vk] CW_VK_SWAPCHAIN_DUMP: this surface does not allow "
                             "TRANSFER_SRC on its images — the dump cannot run.\n");
     }
-    // The exception: a translucent performance panel is blended over the finished frame.
-    if (PacingGraph::Visible() && Settings_PerfPanelOpacity() < 100)
+    // The exception: the performance panel and the live tuning panel are drawn over the finished
+    // frame.
+    if (PacingGraph::Visible() || LivePanel::Enabled())
         R->swap.wantDrawable = true;
     const bool drawable = R->swap.wantDrawable &&
                           (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     if (drawable)
         sci.imageUsage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    else if (R->swap.wantDrawable)
+        fprintf(stderr, "[vk] this surface does not allow drawing into its images: the F5 and F6 "
+                        "panels cannot be shown\n");
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     sci.preTransform = caps.currentTransform;
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -17425,7 +17459,7 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
     vkGetSwapchainImagesKHR(R->device, fresh, &got, R->swap.images.data());
     R->swap.everPresented.assign(got, false);
     R->swap.renderSem.resize(got, VK_NULL_HANDLE);
-    R->swap.acquireSem.resize(R->framesInFlight + 1, VK_NULL_HANDLE);
+    R->swap.acquireSem.resize(R->frameSlots + 1, VK_NULL_HANDLE);
     VkSemaphoreCreateInfo semi{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (VkSemaphore& sem : R->swap.renderSem)
         vkCreateSemaphore(R->device, &semi, nullptr, &sem);
@@ -17471,180 +17505,75 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
 // setter is defined at global scope near VkRenderer_DumpStats.
 std::atomic<bool> g_swapRebuildRequest{ false };
 
-// Draw the performance panel over the frame with its own alpha (gpu/panel_blend.hlsl).
-// `pixels` holds it as R8G8B8A8. The image is TRANSFER_DST before and after. False = nothing
-// was recorded, and the caller copies the panel in, solid.
-bool PanelBlend_Draw(uint32_t index, const Buffer& pixels, VkRect2D where)
+// The performance panel (F6) and the live tuning panel (F5).
+bool DrawPanels(VkImage image, VkFormat format, uint32_t w, uint32_t h, uint64_t generation)
 {
-    static VkPipelineLayout layout = VK_NULL_HANDLE;
-    static VkPipeline pipe = VK_NULL_HANDLE;
-    static VkFormat pipeFormat = VK_FORMAT_UNDEFINED;
-    static bool failed = false;
-    if (failed || !R->swap.drawable)
-        return false;
-    struct Push
-    {
-        VkDeviceAddress pixels;
-        int32_t x, y;
-        uint32_t width, pad;
-    };
-    if (!pipe || pipeFormat != R->swap.format)
-    {
-        failed = true;   // until every step below has worked
-        if (pipe)
-        {
-            // Another monitor's format. The rebuild waited the device idle, but this pipeline
-            // may have been used since; it happens about never, so wait again.
-            vkDeviceWaitIdle(R->device);
-            vkDestroyPipeline(R->device, pipe, nullptr);
-            pipe = VK_NULL_HANDLE;
-        }
-        const VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push) };
-        VkPipelineLayoutCreateInfo pli{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
-        pli.pushConstantRangeCount = 1;
-        pli.pPushConstantRanges = &pcr;
-        if (!layout &&
-            vkCreatePipelineLayout(R->device, &pli, nullptr, &layout) != VK_SUCCESS)
-            return false;
-        VkPipelineShaderStageCreateInfo stages[2]{};
-        VkShaderModuleCreateInfo mi{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-        mi.codeSize = sizeof kPanelBlendVsSpv;
-        mi.pCode = kPanelBlendVsSpv;
-        VkShaderModule vs = VK_NULL_HANDLE, ps = VK_NULL_HANDLE;
-        vkCreateShaderModule(R->device, &mi, nullptr, &vs);
-        mi.codeSize = sizeof kPanelBlendPsSpv;
-        mi.pCode = kPanelBlendPsSpv;
-        vkCreateShaderModule(R->device, &mi, nullptr, &ps);
-        for (VkPipelineShaderStageCreateInfo& s : stages)
-            s.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-        stages[0].module = vs;
-        stages[0].pName = "VsMain";
-        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        stages[1].module = ps;
-        stages[1].pName = "PsMain";
-        const VkPipelineVertexInputStateCreateInfo vi{
-            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
-        VkPipelineInputAssemblyStateCreateInfo ia{
-            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
-        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkPipelineViewportStateCreateInfo vp{
-            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
-        vp.viewportCount = 1;
-        vp.scissorCount = 1;
-        VkPipelineRasterizationStateCreateInfo rs{
-            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
-        rs.polygonMode = VK_POLYGON_MODE_FILL;
-        rs.cullMode = VK_CULL_MODE_NONE;
-        rs.lineWidth = 1.0f;
-        VkPipelineMultisampleStateCreateInfo ms{
-            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
-        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkPipelineColorBlendAttachmentState cba{};
-        cba.blendEnable = VK_TRUE;
-        cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-        cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        cba.colorBlendOp = VK_BLEND_OP_ADD;
-        cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-        cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        cba.alphaBlendOp = VK_BLEND_OP_ADD;
-        cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                             VK_COLOR_COMPONENT_B_BIT;
-        VkPipelineColorBlendStateCreateInfo cb{
-            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-        cb.attachmentCount = 1;
-        cb.pAttachments = &cba;
-        const VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-        VkPipelineDynamicStateCreateInfo dsi{
-            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
-        dsi.dynamicStateCount = uint32_t(std::size(dyn));
-        dsi.pDynamicStates = dyn;
-        VkPipelineRenderingCreateInfo pri{ VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
-        pri.colorAttachmentCount = 1;
-        pri.pColorAttachmentFormats = &R->swap.format;
-        VkGraphicsPipelineCreateInfo gp{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
-        gp.pNext = &pri;
-        gp.stageCount = 2;
-        gp.pStages = stages;
-        gp.pVertexInputState = &vi;
-        gp.pInputAssemblyState = &ia;
-        gp.pViewportState = &vp;
-        gp.pRasterizationState = &rs;
-        gp.pMultisampleState = &ms;
-        gp.pColorBlendState = &cb;
-        gp.pDynamicState = &dsi;
-        gp.layout = layout;
-        const VkResult rc = vs && ps ? vkCreateGraphicsPipelines(R->device, R->pipeCache, 1, &gp,
-                                                                 nullptr, &pipe)
-                                     : VK_ERROR_INITIALIZATION_FAILED;
-        vkDestroyShaderModule(R->device, vs, nullptr);
-        vkDestroyShaderModule(R->device, ps, nullptr);
-        if (rc != VK_SUCCESS)
-        {
-            pipe = VK_NULL_HANDLE;
-            fprintf(stderr, "[vk] performance panel: no blending pipeline (%d), it stays "
-                            "solid\n", int(rc));
-            return false;
-        }
-        pipeFormat = R->swap.format;
-        failed = false;
-    }
+    return ImGuiLayer::Draw({ R->instance, R->physical, R->device, R->queueFamily, R->queue,
+                              kMaxFramesInFlight },
+                            R->cmd, image, format, w, h, generation);
+}
 
-    R->swap.views.resize(R->swap.images.size(), VK_NULL_HANDLE);
-    VkImageView& view = R->swap.views[index];
-    if (!view)
+// What the live panel's scene counts and list of long frames are made of.
+HitchList::Rendered DrawnSoFar()
+{
+    return { uint32_t(R->drawsThisFrame), g_texRealUploads, g_texUploadBytes, g_pipeCount,
+             g_pipeNs, g_gpuNsOfFrame };
+}
+
+// The same in a run with no swapchain, which is how they are checked with no window:
+// the picture instruments read the frame back, so it is drawn on a copy and they read that. A
+// copy, because the frame is the title's own front buffer. Null = nothing drawn.
+Image* PanelsOnCopy(Image& frame, uint32_t w, uint32_t h)
+{
+    static Image* copy = nullptr;
+    static uint64_t generation = 0;
+    if (!LivePanel::Enabled() && !PacingGraph::Visible())
+        return nullptr;
+    if (LivePanel::Enabled())
+        Host_LivePanelHeadless();
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+    LivePanel::Frame(ms, DrawnSoFar());
+    LogMemory();
+    PacingGraph::AddSample(ms, PacingGraph::Source::Cpu);
+    last = now;
+    if (PacingGraph::Visible())
+        PerfStats::Frame(g_gpuNsOfFrame);
+    else if (!LivePanel::Visible())
+        return nullptr;
+    if (!copy || copy->width != w || copy->height != h || copy->format != frame.format)
     {
-        VkImageViewCreateInfo ci{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
-        ci.image = R->swap.images[index];
-        ci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        ci.format = R->swap.format;
-        ci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        if (vkCreateImageView(R->device, &ci, nullptr, &view) != VK_SUCCESS)
+        vkDeviceWaitIdle(R->device);     // a frame in flight may still use the old one
+        if (copy)
         {
-            view = VK_NULL_HANDLE;
-            return false;
+            vkDestroyImageView(R->device, copy->view, nullptr);
+            vkDestroyImage(R->device, copy->image, nullptr);
+            vkFreeMemory(R->device, copy->memory, nullptr);
+            delete copy;
+        }
+        copy = new Image;
+        ++generation;
+        if (!CreateImage(*copy, w, h, frame.format,
+                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                             VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT))
+        {
+            delete copy;
+            copy = nullptr;
+            return nullptr;
         }
     }
-
-    // After the frame's blit, which wrote what this blends with.
-    VkImageMemoryBarrier b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    b.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    b.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image = R->swap.images[index];
-    b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vkCmdPipelineBarrier(R->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0,
-                         nullptr, 1, &b);
-    VkRenderingAttachmentInfo att{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
-    att.imageView = view;
-    att.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    VkRenderingInfo ri{ VK_STRUCTURE_TYPE_RENDERING_INFO };
-    ri.renderArea = where;
-    ri.layerCount = 1;
-    ri.colorAttachmentCount = 1;
-    ri.pColorAttachments = &att;
-    vkCmdBeginRendering(R->cmd, &ri);
-    const VkViewport vpt{ 0.0f, 0.0f, float(R->swap.width), float(R->swap.height), 0.0f, 1.0f };
-    vkCmdSetViewport(R->cmd, 0, 1, &vpt);
-    vkCmdSetScissor(R->cmd, 0, 1, &where);
-    vkCmdBindPipeline(R->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-    const Push push{ pixels.address, where.offset.x, where.offset.y, where.extent.width, 0 };
-    vkCmdPushConstants(R->cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof push, &push);
-    vkCmdDraw(R->cmd, 3, 1, 0, 0);
-    vkCmdEndRendering(R->cmd);
-    R->bound = {};   // the next draw must bind its own state again
-    std::swap(b.oldLayout, b.newLayout);
-    b.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(R->cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-    return true;
+    Barrier(R->cmd, frame, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    Barrier(R->cmd, *copy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    VkImageCopy c{};
+    c.srcSubresource = c.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    c.extent = { w, h, 1 };
+    vkCmdCopyImage(R->cmd, frame.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy->image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    if (DrawPanels(copy->image, copy->format, w, h, generation))
+        Count("F5/F6 panels drawn, no swapchain");
+    return copy;
 }
 
 void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
@@ -18074,104 +18003,10 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             R->swap.bgValid = false;
     }
 
-    // THE F6 PERFORMANCE PANEL (host/pacing_graph.h), in its corner, at an integer scale of its
-    // logical size: 2x from 1080 lines, and neither part over a third of the width. At 100%
-    // opacity a buffer-to-image copy is the whole composite; below that it is blended. Drawn
-    // before the XenonLive overlay, which may cover it.
-    if (PacingGraph::Visible())
-    {
-        const bool bgra = R->swap.format == VK_FORMAT_B8G8R8A8_UNORM ||
-                          R->swap.format == VK_FORMAT_B8G8R8A8_SRGB;
-        const bool rgba = R->swap.format == VK_FORMAT_R8G8B8A8_UNORM ||
-                          R->swap.format == VK_FORMAT_R8G8B8A8_SRGB;
-        const int scale =
-            std::max(1, std::min(int(R->swap.height) / 540,
-                                 int(R->swap.width) / (3 * PacingGraph::kPartW)));
-        const bool wide = Settings_PerfPanelWide();
-        const uint32_t gw = uint32_t(PacingGraph::LogicalW(wide) * scale);
-        const uint32_t gh = uint32_t(PacingGraph::LogicalH(wide) * scale);
-        if (!(bgra || rgba))
-            Count("swap: pacing graph skipped, swapchain format is not 8-bit RGBA/BGRA");
-        else if (gw > R->swap.width || gh > R->swap.height)
-            Count("swap: pacing graph skipped, window too small");
-        else
-        {
-            Buffer& stage = R->swap.graphStage[R->swap.graphSlot];
-            R->swap.graphSlot = (R->swap.graphSlot + 1) % (kMaxFramesInFlight + 1);
-            const VkDeviceSize bytes = VkDeviceSize(gw) * gh * 4;
-            // Below 100% it is drawn, in R8G8B8A8 whatever the screen's order is. The
-            // swapchain may first have to be rebuilt for it: solid until then.
-            const int opacity = Settings_PerfPanelOpacity();
-            const bool blend = opacity < 100 && R->swap.drawable;
-            if (opacity < 100 && !R->swap.wantDrawable)
-                R->swap.wantDrawable = R->swap.rebuildWanted = true;
-            if (stage.buffer && (stage.size < bytes || (blend && !stage.address)))
-            {
-                // A bigger window, or the first translucent panel: the slot is a full ring old, so nothing in flight
-                // still reads it.
-                vkDestroyBuffer(R->device, stage.buffer, nullptr);
-                vkFreeMemory(R->device, stage.memory, nullptr);
-                stage = Buffer{};
-            }
-            if (!stage.buffer &&
-                !CreateBuffer(stage, bytes,
-                              VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                  (blend ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0),
-                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                              blend))   // only the shader needs its address
-                Count("swap: pacing graph allocation FAILED");
-            if (stage.mapped)
-            {
-                PacingGraph::Info info;
-                info.refreshHz = Host_DisplayRefreshHz();
-                const int us = Vd_VblankPeriodUs();
-                info.capFps = us > 1000 ? int(std::lround(500000.0 / us)) : 0;
-                info.opacity = opacity;
-                info.wide = wide;
-                const auto drawStart = std::chrono::steady_clock::now();
-                PacingGraph::Render(stage.mapped, int(gw), int(gh), scale, bgra && !blend, info);
-                PerfStats::PanelCost(std::chrono::duration<double, std::milli>(
-                                         std::chrono::steady_clock::now() - drawStart)
-                                         .count());
-                VkBufferImageCopy up{};
-                up.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-                const CzPanelCorner corner = Settings_PerfPanelCorner();
-                const bool right = corner == CzPanelCorner::TopRight ||
-                                   corner == CzPanelCorner::BottomRight;
-                const bool bottom = corner == CzPanelCorner::BottomLeft ||
-                                    corner == CzPanelCorner::BottomRight;
-                up.imageOffset = { right ? int32_t(R->swap.width - gw) - 8 : 8,
-                                   bottom ? int32_t(R->swap.height - gh) - 8 : 8, 0 };
-                up.imageExtent = { gw, gh, 1 };
-                const bool fits = gw + 8 <= R->swap.width && gh + 8 <= R->swap.height;
-                if (fits && blend &&
-                    PanelBlend_Draw(index, stage, { { up.imageOffset.x, up.imageOffset.y },
-                                                    { gw, gh } }))
-                    Count("swap: performance panel blended");
-                else if (fits)
-                {
-                    // The frame blit (and the F4 panel) wrote these pixels already: order
-                    // the two transfer writes, or they race on the overlap.
-                    VkImageMemoryBarrier waw{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-                    waw.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                    waw.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                    waw.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                    waw.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                    waw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                    waw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                    waw.image = R->swap.images[index];
-                    waw.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-                    vkCmdPipelineBarrier(R->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                                         nullptr, 1, &waw);
-                    vkCmdCopyBufferToImage(R->cmd, stage.buffer, R->swap.images[index],
-                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &up);
-                    Count("swap: pacing graph drawn");
-                }
-            }
-        }
-    }
+    // The performance panel is drawn into the swapchain's image, which may have to be rebuilt for
+    // that the first time it is shown (wantDrawable): it appears with the next frame.
+    if (PacingGraph::Visible() && !R->swap.wantDrawable)
+        R->swap.wantDrawable = R->swap.rebuildWanted = true;
 
     // THE XENONLIVE OVERLAY (kernel/xlive_overlay_glue.cpp): friends, invitations and
     // notifications, drawn by Dear ImGui through its Vulkan backend straight onto the
@@ -18189,6 +18024,12 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
                              R->swap.height, R->swap.rebuilds))
             Count("swap: xenonlive overlay drawn");
     }
+
+    // The performance panel (F6) and the live tuning panel (F5): last, so they lie over everything
+    // else.
+    if (R->swap.drawable && DrawPanels(R->swap.images[index], R->swap.format, R->swap.width,
+                                       R->swap.height, R->swap.rebuilds))
+        Count("swap: F5/F6 panels drawn");
 
     // The dump copy goes here, AFTER the frame blit and AFTER the overlay, while the
     // image is still TRANSFER_DST.
@@ -18246,6 +18087,22 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
 // submit that contains the blit, and it waits on that submit's semaphore rather than on
 // a fence — which is the whole reason this is cheaper than the readback: nothing on the
 // CPU waits for the GPU to finish the frame before the window can show it.
+
+// Which feedback the input delay timer gets for this present: the display time by its
+// VK_GOOGLE_display_timing id, else the present wait's by its own id, else none (0). Not the
+// present wait on macOS, where MoltenVK completes it 10 to 13 ms after the present whatever
+// the display does (docs/present-pacing.md).
+uint64_t TimerPresentId(uint32_t displayTimingId, uint64_t waitId)
+{
+    if (R->pace.swapchainReady && R->pace.backend == Renderer::Pace::Backend::DisplayTiming)
+        return displayTimingId;
+#if defined(__APPLE__)
+    (void)waitId;
+    return 0;
+#else
+    return waitId;
+#endif
+}
 
 void PresentSwapchain()
 {
@@ -18323,6 +18180,12 @@ void PresentSwapchain()
                                             targetNs };
     if (R->pw.on && (rc == VK_SUCCESS || rc == VK_SUBOPTIMAL_KHR))
         PresentWait_Post(R->swap.swapchain, presentId);
+    if (InputTimer::On())
+    {
+        const uint64_t afterNs = PresentPacing::ClockNowNs(R->pace.clock);
+        InputTimer::Presented(TimerPresentId(pi.pNext ? pt.presentID : 0, presentId), beforeNs,
+                              afterNs);
+    }
     Pace_Collect();
     LogMemory();
     // The present-CALL interval, the graph's fallback when there is no present_wait.
@@ -18336,6 +18199,7 @@ void PresentSwapchain()
             PacingGraph::AddSample(cpuMs, PacingGraph::Source::Cpu);
         }
         lastCall = now;
+        LivePanel::Frame(cpuMs, DrawnSoFar());
         if (PacingGraph::Visible())
             PerfStats::Frame(g_gpuNsOfFrame);
         // The same cap the graph's title shows (Vd_VblankPeriodUs is half the cap's
@@ -27651,6 +27515,7 @@ bool InitCommon()
     // A one-frame skew there is a diagnostic that quietly answers about the wrong frame,
     // which is worse than a slower diagnostic (gotcha 7's cousin: an instrument that
     // reports about something other than what it names).
+    bool heldAtOne = false;
     if (Env("CW_VK_SNAP_ON_BLACK") || Env("CW_VK_SNAP_ON_DARK") ||
         Env("CW_VK_FRAME_STATS_SURFACE") || Env("CW_VK_SNAP_DUMP") ||
         EnvOn("CW_VK_NO_SUBMIT"))
@@ -27660,7 +27525,13 @@ bool InitCommon()
                             "no-submit instrument is on and those read the resolve state "
                             "of the frame being RECORDED, not the one being presented\n");
         R->framesInFlight = 1;
+        heldAtOne = true;
     }
+    // Room for every slot up front, so that a change during the run allocates nothing. Not when
+    // an instrument holds it at one: that would be reading the wrong frame.
+    R->frameSlots = LivePanel::Enabled() && !heldAtOne ? kMaxFramesInFlight : R->framesInFlight;
+    g_fifWant.store(R->framesInFlight, std::memory_order_relaxed);
+    g_fifMax.store(R->frameSlots, std::memory_order_relaxed);
     fprintf(stderr, "[vk] frames in flight: %u%s\n", R->framesInFlight,
             R->framesInFlight == 1 ? " (submit and wait; the pre-part-23 renderer)" : "");
 
@@ -27690,7 +27561,7 @@ bool InitCommon()
         fprintf(stderr, "[vk] CW_VK_PREZERO_POISON=1 — the pre-zero writes 0xAA instead "
                         "of 0. THE PICTURE MUST BREAK; if it does not, the fast path "
                         "never engaged and every number from it is meaningless\n");
-    if (!CreateBuffer(R->arena, (arenaMb << 20) * R->framesInFlight,
+    if (!CreateBuffer(R->arena, (arenaMb << 20) * R->frameSlots,
                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -27705,7 +27576,7 @@ bool InitCommon()
         (g_prezeroOff ? false
                       : !CreateBuffer(R->sharedArena,
                                       VkDeviceSize(kSharedStride) * 24576 *
-                                          R->framesInFlight,
+                                          R->frameSlots,
                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -27780,7 +27651,7 @@ bool InitCommon()
     // fetched yet — a corrupted picture that appears only when a diagnostic is on, which
     // is the worst kind. Sized like `R->readback` so a front-buffer resolve larger than
     // the frame extent still fits rather than being silently truncated.
-    for (uint32_t i = 0; i < R->framesInFlight; ++i)
+    for (uint32_t i = 0; i < R->frameSlots; ++i)
     {
         if (!CreateBuffer(R->frames[i].present,
                           std::max(uint64_t(RSX(R->targetWidth)) * RS(R->targetHeight),
@@ -29502,12 +29373,14 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
         // armed that the run did not mean to arm, which is exactly the defect part 76
         // found in `play_session.sh`.
         GpuSeg _g(kGpReadback);
-        Barrier(R->cmd, present, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        Image* withPanel = R->wantSwapchain ? nullptr : PanelsOnCopy(present, width0, height0);
+        Image& shown = withPanel ? *withPanel : present;
+        Barrier(R->cmd, shown, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_IMAGE_ASPECT_COLOR_BIT);
         VkBufferImageCopy copy{};
         copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         copy.imageExtent = { width0, height0, 1 };
-        vkCmdCopyImageToBuffer(R->cmd, present.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        vkCmdCopyImageToBuffer(R->cmd, shown.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                rec.present.buffer, 1, &copy);
     }
     // The swapchain blit goes LAST in the command buffer, after the readback copy when
@@ -29551,6 +29424,16 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
         rec.pixelFrame = R->frame;
 
     SubmitFrame();
+    if (InputTimer::On())
+    {
+        // The player's camera: the first rows of the view-projection of the frame's biggest
+        // draw. NOT of its first draw, which is a shadow pass: its matrix is the light's and
+        // follows the camera some frames later (docs/input-delay-timer.md).
+        float camera[12];
+        memcpy(camera, R->camConstsBig, sizeof camera);
+        InputTimer::Submitted(camera);
+        InputTimer::TestShowDelay();
+    }
     // Immediately after the submit, and before the fence wait below: the present waits on
     // the submit's SEMAPHORE, so the window can be handed this frame while the CPU is
     // still retiring the previous one. That ordering is the item — the readback path
@@ -29577,6 +29460,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
     // anything, which before part 23 the caller's fence wait did for them. See
     // GrowArenaIfNeeded for why the old placement was a measurement defect: it charged a
     // device-wait and an allocation to `other`.
+    ApplyFramesInFlight();
     GrowArenaIfNeeded();
     // B1 (part 111): the shared sub-arena grows under the same rule, and then this
     // frame's pre-zero is posted. The ORDER is load-bearing — growth destroys the buffer
@@ -32263,7 +32147,7 @@ void ApplyPendingRenderScale()
                             "features will truncate at this scale\n", what);
     };
     growBuffer(R->readback, "snapshot readback");
-    for (uint32_t i = 0; i < R->framesInFlight; ++i)
+    for (uint32_t i = 0; i < R->frameSlots; ++i)
         growBuffer(R->frames[i].present, "present readback");
     R->presentPixels.resize(size_t(RSX(R->targetWidth)) * RS(R->targetHeight) * 4);
 
@@ -32357,6 +32241,14 @@ void VkRenderer_RequestSwapchainRebuild()
 // The EDRAM sample count THIS run is using (1, 2 or 4), for the panel's "applies at
 // next launch" star: the setting can differ from it until a relaunch. 0 before the
 // renderer exists.
+int VkRenderer_FramesInFlight() { return int(g_fifWant.load(std::memory_order_relaxed)); }
+int VkRenderer_FramesInFlightMax() { return int(g_fifMax.load(std::memory_order_relaxed)); }
+void VkRenderer_RequestFramesInFlight(int n)
+{
+    g_fifWant.store(uint32_t(std::clamp(n, 1, std::max(1, VkRenderer_FramesInFlightMax()))),
+                    std::memory_order_relaxed);
+}
+
 int VkRenderer_MsaaSamples()
 {
     return R ? int(R->msaaSamples) : 0;

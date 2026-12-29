@@ -87,11 +87,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <vector>
 
+#include "live_guest.h"
 #include "pc_options_cw.h"
 #include "../host/window.h"
+#include "../kernel/memory.h"
 
 #include <ppc_config.h>   // ppc_context.h #errors without it
 #include <ppc_context.h>
@@ -426,6 +429,7 @@ uint32_t CustomBoolAddress(size_t i)
     return t ? t->address : 0;
 }
 
+
 uint32_t g_debugMenuObject = 0;
 bool g_buildingDebugMenu = false;
 bool g_debugMenuActive = false;
@@ -652,8 +656,11 @@ void DebugTunables_ToggleFullDebugMenu(PPCContext&, uint8_t* base)
             g_debugMenuDtorCalls.load(), g_debugMenuDtorCalls.load() == 1 ? "" : "s");
 }
 
-// Not ported (AutoChuck is a per-title surface this port has no addresses for).
-void DebugTunables_PumpAutoChuck(PPCContext&, uint8_t*) {}
+static void PumpPlayerPosCache(PPCContext& ctx, uint8_t* base);
+
+// AutoChuck itself is a per-title surface this port has no addresses for; the pump is used
+// here for the live panel's player-position sample on the guest thread.
+void DebugTunables_PumpAutoChuck(PPCContext& ctx, uint8_t* base) { PumpPlayerPosCache(ctx, base); }
 
 // Runs on the XamInputGetState bridge — a guest thread with a usable context, which
 // an action node's callback needs.
@@ -770,14 +777,210 @@ uint32_t DebugTunables_ScreenRequestsServiced()
 }
 bool DebugTunables_WantAutoBack() { return false; }
 
-// The renderer's live-position dump hooks into these in Case Zero via guest_probe
-// addresses this port has not re-derived; keep the honest "no answer" stubs.
+// ---- Time of day, mission clock and player position (docs/imported-fixes.md §59) ----
+namespace
+{
+constexpr uint32_t kTimeOfDayFlag = 0x82A7459E;   // u8: the title's disable_time_of_day bool
+constexpr uint32_t kPinnedHour = 0x82A74188;      // f32, hours 0..24
+constexpr uint32_t kSubsystemRoot = 0x82A73DE0;   // manager global (clock and player chain)
+constexpr uint32_t kPlayerVtable = 0x8205A900;    // the player class; position at +0x1C/+0x20/+0x24
+
+int64_t ElapsedMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now() - g_debugEpoch).count();
+}
+
+float PinnedHour(uint8_t* base)
+{
+    const uint32_t bits = PPC_LOAD_U32(kPinnedHour);
+    float h = 0.0f;
+    std::memcpy(&h, &bits, 4);
+    return (h >= 0.0f && h < 24.0f) ? h : 12.0f;
+}
+
+void SetPinnedHour(uint8_t* base, float h, const char* how)
+{
+    while (h < 0.0f) h += 24.0f;
+    while (h >= 24.0f) h -= 24.0f;
+    uint32_t bits = 0;
+    std::memcpy(&bits, &h, 4);
+    PPC_STORE_U32(kPinnedHour, bits);
+    PPC_STORE_U8(kTimeOfDayFlag, 1);
+    fprintf(stderr, "[debug] time of day -> %02d:%02d (%s; lock engaged)\n",
+            int(h), int((h - float(int(h))) * 60.0f + 0.5f) % 60, how);
+}
+
+uint32_t MissionClock(uint8_t* base)
+{
+    auto hop = [&](uint32_t p, uint32_t off) -> uint32_t {
+        if (!p || p < 0x10000 || uint64_t(p) + off + 4 >= 0x100000000ull)
+            return 0;
+        const uint32_t v = PPC_LOAD_U32(p + off);
+        return (v >= 0x10000 && uint64_t(v) + 0x100 < 0x100000000ull) ? v : 0;
+    };
+    const uint32_t mgr = hop(kSubsystemRoot, 0);
+    const uint32_t owner = hop(mgr, 0x2C);
+    const uint32_t subs = hop(owner, 0x80);
+    const uint32_t clock = hop(subs, 0x48);
+    if (!clock)
+        return 0;
+    const uint32_t d = PPC_LOAD_U32(clock + 0x14), h = PPC_LOAD_U32(clock + 0x18);
+    const uint32_t m = PPC_LOAD_U32(clock + 0x1C), sec = PPC_LOAD_U32(clock + 0x20);
+    if (h > 23 || m > 59 || sec > 59 || d > 32)
+        return 0;
+    return clock;
+}
+
+std::string ClockText(uint8_t* base)
+{
+    const uint32_t clock = MissionClock(base);
+    if (!clock)
+        return "unreadable";
+    char buf[48];
+    snprintf(buf, sizeof buf, "day %u  %02u:%02u:%02u", PPC_LOAD_U32(clock + 0x14),
+             PPC_LOAD_U32(clock + 0x18), PPC_LOAD_U32(clock + 0x1C),
+             PPC_LOAD_U32(clock + 0x20));
+    return buf;
+}
+
+void CallGuest(PPCContext& ctx, uint8_t* base, uint32_t addr)
+{
+    PPC_CALL_INDIRECT_FUNC(addr);
+}
+
+// Read player index's position through the title's own object chain. Every pointer and the
+// class vtable are checked first, because the lookup runs during transitions too and a
+// wrong vtable is how calling into a half-built object faults.
+bool ReadPlayerPos(PPCContext& ctx, uint8_t* base, uint32_t index, float out[3])
+{
+    auto inRange = [](uint32_t p, uint32_t add) {
+        return p >= 0x10000u && p < 0xF0000000u && !(p & 3) &&
+               uint64_t(p) + add < 0x100000000ull;
+    };
+    const uint32_t mgr = PPC_LOAD_U32(kSubsystemRoot);
+    if (!inRange(mgr, 0x40))
+        return false;
+    const uint32_t sess = PPC_LOAD_U32(mgr + 0x2C);
+    if (!inRange(sess, 8))
+        return false;
+    const uint32_t sessVt = PPC_LOAD_U32(sess);
+    if (sessVt < 0x82000000 || sessVt >= 0x82B40000 || (sessVt & 3))
+        return false;
+    const uint32_t getT = PPC_LOAD_U32(sessVt + 0x10);
+    if (getT < 0x82150000 || getT >= 0x829DC4B8)
+        return false;
+    PPCContext call = ctx;
+    call.r3.u64 = sess;
+    CallGuest(call, base, getT);
+    const uint32_t t = uint32_t(call.r3.u64);
+    if (!inRange(t, 0x88))
+        return false;
+    const uint32_t list = PPC_LOAD_U32(t + 0x84);
+    if (!inRange(list, 64))
+        return false;
+    call = ctx;
+    call.r3.u64 = list;
+    call.r4.u64 = index;
+    CallGuest(call, base, 0x8247C860);
+    const uint32_t obj = uint32_t(call.r3.u64);
+    if (!inRange(obj, 0x30) || PPC_LOAD_U32(obj) != kPlayerVtable)
+        return false;
+    for (int i = 0; i < 3; ++i)
+    {
+        const uint32_t bits = PPC_LOAD_U32(obj + 0x1C + uint32_t(i) * 4);
+        std::memcpy(&out[i], &bits, 4);
+    }
+    return true;
+}
+
+std::mutex g_playerAtMutex;
+float g_playerAt[3];
+int64_t g_playerAtMs = -1000;
+std::atomic<int64_t> g_playerWantedUntil{ 0 };
+int64_t g_playerSampledMs = -1000;
+} // namespace
+
+bool LiveGuest_PlayerAt(float out[3])
+{
+    g_playerWantedUntil.store(ElapsedMs() + 1000, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(g_playerAtMutex);
+    if (ElapsedMs() - g_playerAtMs > 500)
+        return false;
+    std::memcpy(out, g_playerAt, sizeof g_playerAt);
+    return true;
+}
+
+static void PumpPlayerPosCache(PPCContext& ctx, uint8_t* base)
+{
+    const int64_t now = ElapsedMs();
+    if (now > g_playerWantedUntil.load(std::memory_order_relaxed))
+        return;
+    if (now - g_playerSampledMs < 100)
+        return;
+    g_playerSampledMs = now;
+    PPCContext call = ctx;
+    float p[3];
+    if (!ReadPlayerPos(call, base, 0, p))
+        return;
+    std::lock_guard<std::mutex> lock(g_playerAtMutex);
+    std::memcpy(g_playerAt, p, sizeof p);
+    g_playerAtMs = now;
+}
+
+// The renderer's live-position dump: the cached sample, never a guest call from that thread.
 extern "C" int CW_DebugPlayerPos(float out[3], long long* ageMs)
 {
+    std::lock_guard<std::mutex> lock(g_playerAtMutex);
+    if (g_playerAtMs < 0 || ElapsedMs() - g_playerAtMs > 1000)
+        return 0;
     if (out)
-        out[0] = out[1] = out[2] = 0.0f;
+        std::memcpy(out, g_playerAt, sizeof g_playerAt);
     if (ageMs)
-        *ageMs = 0;
-    return 0;
+        *ageMs = ElapsedMs() - g_playerAtMs;
+    return 1;
 }
 extern "C" uint32_t CW_DebugWritePlayerObject(FILE*, uint32_t) { return 0; }
+
+// The live panel's way to the same switches (live_guest.h). Single bytes, so the thread
+// that draws the panel may write them.
+namespace LiveGuest
+{
+int Switches() { return int(std::size(kCustomBools)); }
+Switch SwitchAt(int i)
+{
+    return { kCustomCategoryNames[kCustomBools[i].category], kCustomBools[i].label };
+}
+bool SwitchOn(int i)
+{
+    uint8_t* base = g_memory.base;
+    const uint32_t a = CustomBoolAddress(size_t(i));
+    return a && PPC_LOAD_U8(a) != 0;
+}
+void SetSwitch(int i, bool on)
+{
+    uint8_t* base = g_memory.base;
+    const uint32_t a = CustomBoolAddress(size_t(i));
+    if (!a)
+    {
+        fprintf(stderr, "[debug] %s has no address in this title's table — live panel write declined\n",
+                kCustomBools[i].label);
+        return;
+    }
+    PPC_STORE_U8(a, on ? 1 : 0);
+    fprintf(stderr, "[debug] %s %s (live panel)\n", kCustomBools[i].label, on ? "ON" : "OFF");
+}
+bool HourHeld()
+{
+    uint8_t* base = g_memory.base;
+    return PPC_LOAD_U8(kTimeOfDayFlag) != 0;
+}
+float HeldHour() { return PinnedHour(g_memory.base); }
+void HoldHour(float hour) { SetPinnedHour(g_memory.base, hour, "live panel"); }
+void ReleaseHour()
+{
+    uint8_t* base = g_memory.base;
+    PPC_STORE_U8(kTimeOfDayFlag, 0);
+}
+std::string MissionClock() { return ClockText(g_memory.base); }
+} // namespace LiveGuest

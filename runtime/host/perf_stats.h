@@ -18,6 +18,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "memory_log.h"
+
 namespace PerfStats
 {
 
@@ -43,5 +45,11 @@ void Frame(uint64_t gpuNs);
 // What the last panel took to draw.
 void PanelCost(double ms);
 Snapshot Read();
+
+// The same numbers as the [mem] log line, plus the 512 MB block that stands for the console's
+// memory, for the live panel's Memory tab. Asks the renderer to refresh once a second while
+// the tab is open (host/memory_log.h).
+using Memory = MemoryLog::Memory;
+Memory MemoryNow();
 
 }   // namespace PerfStats
