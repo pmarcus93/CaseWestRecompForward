@@ -63,8 +63,8 @@ static void Load(const std::string& lines)
         << "display_mode=" << int(d.displayMode) << "\nres_w=" << d.resW << "\nres_h=" << d.resH
         << "\nvsync=" << d.vsync << "\nshadow_tier=" << d.shadowTier << "\nmsaa=" << d.msaa
         << "\nfps_cap=" << d.fpsCap << "\nfov=" << d.fov << "\nrt_shadows=0\ncrowd_lod_x10="
-        << d.crowdLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmouse_sens="
-        << d.mouseSens << "\nquick_camera=" << d.quickCamera
+        << d.crowdLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmetalfx=" << d.metalfx
+        << "\nmouse_sens=" << d.mouseSens << "\nquick_camera=" << d.quickCamera
         << "\nlanguage=" << d.language << "\ncontroller_layout="
         << int(d.padLayout) << "\nperf_panel=" << d.perfPanel
         << "\nperf_panel_corner=" << int(d.perfPanelCorner) << "\nperf_panel_wide="
@@ -293,12 +293,58 @@ static void Values()
     Env("MTL_HUD_ENABLED", nullptr);
     m.metalHud = false;
 
+    // MetalFX: a row on a Mac only, in game only when the renderer can do it.
+    Load("");
+#if defined(__APPLE__)
+    const bool fresh = true;
+#else
+    const bool fresh = false;
+#endif
+    Check(Settings_Defaults().metalfx == int(fresh) && Settings_MetalFx() == fresh,
+          "MetalFX starts on on a Mac and off elsewhere");
+    for (const bool inGame : { false, true })
+    {
+        const Machine without = Screen(2560, 1440, inGame);
+        Check(Selected(without, At(Row::MetalFx, without)) != Row::MetalFx,
+              "no MetalFX row where it is not available");
+    }
+    m.metalFx = true;
+    c = At(Row::MetalFx, m);
+    Settings_SetMetalFxMode(0);
+    Press(kRight, m, c);
+    Check(Saved("metalfx=1") && Value(Row::MetalFx, m) == "ON", "MetalFX turns on and is saved");
+    Press(kRight, m, c);
+    Check(Saved("metalfx=0") && Value(Row::MetalFx, m) == "OFF" && !Settings_MetalFx(),
+          "MetalFX has no value but OFF and ON");
+    Press(kY, m, c);
+    Check(Settings_MetalFx() == fresh, "reset gives MetalFX this platform's default");
+    Settings_SetMetalFxMode(0);
+    for (const char* held : { "0", "1" })
+    {
+        Env("CW_VK_METALFX", held);
+        Check(Press(kRight, m, c).changed == Row::Count && Saved("metalfx=0") &&
+                  Look(Row::MetalFx, m, c).tag,
+              std::string("CW_VK_METALFX=") + held + " locks the MetalFX row");
+    }
+    Env("CW_VK_METALFX", nullptr);
+    for (const char* preset : { "2", "3", "4" })
+    {
+        Load("metalfx=0\n");
+        Load(std::string("metalfx=") + preset + "\n");
+        Check(Settings_MetalFxMode() == 1, std::string("a saved preset ") + preset + " loads as ON");
+    }
+    Load("metalfx=0\n");
+    Check(!Settings_MetalFx(), "a saved OFF wins over the default");
+    m.metalFx = false;
+
     // Every row, both directions, as far as it goes and one more.
     Load("");
     m = Screen(2560, 1440, false);
     for (int r = 0; r < int(Row::Count); ++r)
     {
         const Row row = Row(r);
+        if (row == Row::MetalFx)
+            m.metalFx = true;
         if (row == Row::MetalHud)
             m.metalHud = true;
         if (row > Row::PerfPanel)
@@ -720,7 +766,7 @@ static void Layout(const char* dump)
                 m.padPrompts = variant & 2;
                 m.padLayout = CzPadLayout(layout);
                 m.padDetected = variant & 2 ? m.padLayout : CzPadLayout::Auto;
-                m.metalHud = true;
+                m.metalFx = m.metalHud = true;
                 if (variant & 8)     // everything differs from what is running
                 {
                     m.runningW = inGame ? 2560 : 0;
@@ -729,7 +775,8 @@ static void Layout(const char* dump)
                 }
                 if (pinned)
                     for (const char* n : { "CW_VK_RES_SCALE", "CW_VK_SWAPCHAIN_FIFO",
-                                           "CW_VK_SHADOW_TIER", "CW_LANGUAGE", "CW_CROWD_LOD" })
+                                           "CW_VK_SHADOW_TIER", "CW_LANGUAGE", "CW_CROWD_LOD",
+                                           "CW_VK_METALFX" })
                         Env(n, "1");
                 for (int t = 0; t < int(Tab::Count); ++t)
                     for (int i = Cursor::kOnTabs; i < int(Rows(Tab(t), m).size()); ++i)
@@ -754,7 +801,8 @@ static void Layout(const char* dump)
                             look(DrawLauncher(m, c, {}), kLauncherW, kLauncherH, name, i <= 0);
                     }
                 for (const char* n : { "CW_VK_RES_SCALE", "CW_VK_SWAPCHAIN_FIFO",
-                                       "CW_VK_SHADOW_TIER", "CW_LANGUAGE", "CW_CROWD_LOD" })
+                                       "CW_VK_SHADOW_TIER", "CW_LANGUAGE", "CW_CROWD_LOD",
+                                       "CW_VK_METALFX" })
                     Env(n, nullptr);
                 if (inGame)
                     continue;

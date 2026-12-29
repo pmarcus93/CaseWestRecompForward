@@ -94,6 +94,17 @@ void          Settings_SetCrowdLodX10(int); // clamped and snapped to the step
 int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
 void          Settings_SetShadowBiasX100(int); // clamped and snapped to the step
 
+// METALFX (macOS): fill a window larger than the internal resolution with MetalFX's spatial
+// scaler instead of the bilinear blit. Applies LIVE; CW_VK_METALFX=0/1 wins over it. The menu
+// offers the row in game only where MetalFX can run (VkRenderer_MetalFxAvailable).
+//   0 OFF, 1 ON, the Mac's default. While it is ON a windowed window keeps its size when a
+//   resolution is applied, so there is something to upscale into (gpu/vk_renderer.cpp).
+//   Case Zero had QUALITY / BALANCED / PERFORMANCE presets as 2..4 and removed them, because
+//   choosing the resolution is the same control. A saved 2..4 loads as ON.
+bool          Settings_MetalFx();        // mode != 0
+int           Settings_MetalFxMode();    // 0..1
+void          Settings_SetMetalFxMode(int mode);
+
 int           Settings_Aspect();        // LEGACY: 1 when the internal res is wider than
                                         // 16:9. Derived; new code reads Settings_InternalRes
 
@@ -231,7 +242,7 @@ struct CzSettingsDefaults
     CzDisplayMode displayMode;
     uint32_t resW, resH;
     bool vsync;
-    int shadowTier, msaa, fpsCap, fov, crowdLodX10, shadowBiasX100, mouseSens;
+    int shadowTier, msaa, fpsCap, fov, crowdLodX10, shadowBiasX100, metalfx, mouseSens;
     bool quickCamera;
     int language;
     CzPadLayout padLayout;

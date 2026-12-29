@@ -2111,6 +2111,9 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
     }
     m.refreshNs = refreshNs;
 #if defined(__APPLE__)
+    // Whether this Mac's GPU has it is only known once the renderer is up. The builds need
+    // Apple Silicon, where it does from macOS 13; without it the row changes nothing.
+    m.metalFx = true;
     m.metalHud = true;
 #endif
     return m;

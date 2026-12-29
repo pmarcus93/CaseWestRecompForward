@@ -55,7 +55,7 @@ enum class Tab : int { Display, Graphics, Game, Count };
 
 enum class Row : int
 {
-    Resolution, DisplayMode, VSync, FrameCap, FieldOfView,
+    Resolution, DisplayMode, VSync, FrameCap, FieldOfView, MetalFx,
     Shadows, ShadowBias, Msaa, ZombieDetail,
     PadLayout, MouseSensitivity, QuickCamera, Subtitles, PerfPanel,
     PerfPanelCorner, PerfPanelLayout, PerfPanelOpacity, MetalHud,
@@ -74,6 +74,7 @@ struct Machine
     std::vector<std::pair<uint32_t, uint32_t>> sizes;     // the Resolution row's list
     uint32_t runningW = 0, runningH = 0;                  // 0 in the launcher
     int runningMsaa = 0;         // sample count this run renders with, 0 in the launcher
+    bool metalFx = false;        // offer the METALFX UPSCALING row (macOS)
     bool metalHud = false;       // offer the METAL OVERLAY row (macOS)
     bool rayTracing = false;     // offer the RT shadow values (parked, normally false)
 };

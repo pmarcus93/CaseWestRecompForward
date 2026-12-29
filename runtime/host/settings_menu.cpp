@@ -64,6 +64,7 @@ constexpr Pin kPins[] = {
     { Row::FrameCap, "CW_VBLANK_MS", Any },
     { Row::FrameCap, "CW_FPS_CAP", Any },
     { Row::FieldOfView, "CW_NO_GAME_FOV", Any },
+    { Row::MetalFx, "CW_VK_METALFX", Any },
     { Row::Shadows, "CW_VK_SHADOW_TIER", Between<0, 2> },
     { Row::ShadowBias, "CW_SHADOW_BIAS", NonEmpty },
     { Row::Msaa, "CW_VK_MSAA", Samples },
@@ -127,6 +128,7 @@ Range RangeOf(Row r, const Machine& m)
         case Row::PerfPanelLayout:  return { 0, 1, 1, true };
         case Row::PerfPanelOpacity: return { 0, 2, 1, false };
         case Row::MetalHud:         return { 0, 1, 1, true };
+        case Row::MetalFx:          return { 0, 1, 1, true };
         // Degrees from the game's own camera (part 61).
         case Row::FieldOfView:      return { -10, 30, 1, false };
         // The RT values REPLACE the raster shadow (part 64) and are parked: without a
@@ -154,6 +156,7 @@ int Get(Row r, const Machine& m)
         case Row::PerfPanelLayout:  return Settings_PerfPanelWide() ? 1 : 0;
         case Row::PerfPanelOpacity: return OpacityIndex(Settings_PerfPanelOpacity());
         case Row::MetalHud:         return Settings_MetalHud() ? 1 : 0;
+        case Row::MetalFx:          return Settings_MetalFx() ? 1 : 0;
         case Row::FieldOfView:      return Settings_Fov();
         // A file that still carries an RT choice shows its raster tier while the RT
         // values are not offered; the stored choice is left alone.
@@ -181,6 +184,7 @@ void Set(Row r, int v)
         case Row::PerfPanelLayout:  Settings_SetPerfPanelWide(v != 0); break;
         case Row::PerfPanelOpacity: Settings_SetPerfPanelOpacity(kPerfPanelOpacity[v]); break;
         case Row::MetalHud:         Settings_SetMetalHud(v != 0); break;
+        case Row::MetalFx:          Settings_SetMetalFxMode(v); break;
         case Row::FieldOfView:      Settings_SetFov(v); break;
         case Row::Shadows:          Settings_SetShadowRow(v); break;
         case Row::ShadowBias:       Settings_SetShadowBiasX100(v); break;
@@ -206,6 +210,7 @@ int Default(Row r)
         case Row::PerfPanelLayout:  return d.perfPanelWide ? 1 : 0;
         case Row::PerfPanelOpacity: return OpacityIndex(d.perfPanelOpacity);
         case Row::MetalHud:         return d.metalHud ? 1 : 0;
+        case Row::MetalFx:          return d.metalfx;
         case Row::FieldOfView:      return d.fov;
         case Row::Shadows:          return d.shadowTier;
         case Row::ShadowBias:       return d.shadowBiasX100;
@@ -229,6 +234,7 @@ std::string Text(Row r, int v)
         case Row::VSync:
         case Row::PerfPanel:
         case Row::QuickCamera:
+        case Row::MetalFx:
         case Row::MetalHud: return UiText(v ? UiStr::On : UiStr::Off);
         case Row::PerfPanelCorner: return UiText(kCorner[std::clamp(v, 0, 3)]);
         case Row::PerfPanelLayout: return UiText(v ? UiStr::Horizontal : UiStr::Vertical);
@@ -418,6 +424,7 @@ UiStr LabelOf(Row r)
         case Row::PerfPanelOpacity: return UiStr::PerfPanelOpacity;
         case Row::QuickCamera:      return UiStr::QuickCamera;
         case Row::MetalHud:         return UiStr::MetalHud;
+        case Row::MetalFx:          return UiStr::MetalFx;
         default:                    return UiStr::ZombieDetail;
     }
 }
@@ -443,6 +450,7 @@ UiStr HelpOf(Row r)
         case Row::PerfPanelOpacity: return UiStr::HelpPerfPanelOpacity;
         case Row::QuickCamera:      return UiStr::HelpQuickCamera;
         case Row::MetalHud:         return UiStr::HelpMetalHud;
+        case Row::MetalFx:          return UiStr::HelpMetalFx;
         default:                    return UiStr::HelpZombieDetail;
     }
 }
@@ -489,6 +497,7 @@ const char* RowName(Row r)
 {
     static constexpr const char* kNames[] = {
         "resolution", "display mode", "vsync", "frame cap", "field of view",
+        "metalfx",
         "shadows", "shadow bias", "msaa", "zombie detail",
         "controller layout", "mouse sensitivity", "quick camera", "subtitles",
         "performance panel", "panel position", "panel layout", "panel opacity",
@@ -503,8 +512,13 @@ std::vector<Row> Rows(Tab tab, const Machine& m)
     switch (tab)
     {
         case Tab::Display:
-            return { Row::Resolution, Row::DisplayMode, Row::VSync, Row::FrameCap,
-                     Row::FieldOfView };
+        {
+            std::vector<Row> rows = { Row::Resolution, Row::DisplayMode, Row::VSync,
+                                      Row::FrameCap, Row::FieldOfView };
+            if (m.metalFx)
+                rows.push_back(Row::MetalFx);
+            return rows;
+        }
         case Tab::Graphics:
             return { Row::Shadows, Row::ShadowBias, Row::Msaa, Row::ZombieDetail };
         default:
