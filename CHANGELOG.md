@@ -22,6 +22,8 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - On 16:10 screens, such as the Steam Deck's, the world and the face of Chuck's watch now have the right shape. The world was
   too tall. Cutscenes show a little more above and below.
 - On Windows, the game's program file now has an icon, a name and a version number.
+- Fixed: some objects flickered, such as the binder boxes on the top shelf of the first maintenance room. The
+  game drew the inside of an object over its outside.
 
 ## [1.5.0-alpha.1] - 2026-12-27
 
