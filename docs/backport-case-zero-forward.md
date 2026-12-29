@@ -256,6 +256,7 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   exe's icon, name and version from `VERSION`; the packager refuses an exe whose version disagrees.
   Case Zero also replaced its AppImage icon with new art; here the existing CW icon
   (`tools/release/icon/cw_runtime.png`) is the equivalent to keep or replace. Not checked on Windows.
+  Imported 2026-12-29 with the existing icon, `imported-fixes.md` §62.
 - **9.6 RecompLauncher support** (#66: `8a4cc97`, `2fad7a8`, `0baae87`, `781bc0e`, `fa0d1a9`,
   `b5cec72`, `26c9f4c`; v1.5.1 requirements `94bfe5d`, `12bb85b`). `recomplauncher.json` (package check, prepare
   and start, saves under its folder, settings list, system requirements); a new setup starts

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the AppImage / desktop icon for the Linux release (part 104).
+"""Draw the AppImage / desktop icon for the Linux release (part 104), and the Windows one.
 
 WHY THIS EXISTS. An AppImage needs an icon and a .desktop entry, and this repository
 ships NO Capcom art by rule (release-plan §2.1: nothing game-derived leaves the
@@ -7,7 +7,10 @@ recompiled image). So the icon is ours: a dark rounded tile with the two letters
 drawn here from a system font so it can be regenerated identically rather than kept as
 an opaque binary nobody can vouch for. Dev-only (PIL); the PNG it writes is what ships.
 
-    python3 tools/release/make_icon.py            -> tools/release/icon/cw_runtime.png
+    python3 tools/release/make_icon.py            -> tools/release/icon/cw_runtime.png and .ico
+    python3 tools/release/make_icon.py --ico      -> the .ico alone, from the checked-in PNG
+
+The .ico is the same picture in the sizes Explorer asks for (runtime/host/cw_runtime.rc.in).
 """
 import os
 import sys
@@ -19,6 +22,7 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "icon", "cw_runtime.png")
+ICO = os.path.join(HERE, "icon", "cw_runtime.ico")
 SIZE = 256
 
 FONTS = [
@@ -29,7 +33,14 @@ FONTS = [
 ]
 
 
+def write_ico():
+    Image.open(OUT).save(ICO, sizes=[(n, n) for n in (16, 32, 48, 64, 128, 256)])
+    print(f"wrote {ICO} ({os.path.getsize(ICO)} bytes)")
+
+
 def main():
+    if sys.argv[1:] == ["--ico"]:
+        return write_ico()
     img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     # tile: near-black with a warning-orange rim, the palette of a hazard sign rather than
@@ -55,6 +66,7 @@ def main():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     img.save(OUT, optimize=True)
     print(f"wrote {OUT} ({os.path.getsize(OUT)} bytes, {SIZE}x{SIZE})")
+    write_ico()
 
 
 if __name__ == "__main__":

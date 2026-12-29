@@ -3358,3 +3358,22 @@ recordings as they were. `shown_frames_test` covers both sides. Case Zero does n
 **Open.** Six of the 10 screen lines come in runs of 9 to 18 long frames, at 2560x1080 and 1920x1080, some with the GPU at
 18 to 21 ms. No `CW_VK_PACE_TRACE` was recorded, so whether the screen is the right cause there is
 not known. This rule does not touch that case. Windows and Linux builds were not made.
+
+## §62: An icon and version details for the Windows exe (Case Zero `7d3cdd4`), 2026-12-29
+
+`cw_runtime.exe` had no icon, product name or version. A Windows resource, `runtime/host/cw_runtime.rc.in`,
+adds them, with the version from `VERSION`. `release_package_windows.ps1` refuses an exe whose version disagrees.
+
+**What differs.**
+- **Pre-releases.** Case Zero turns `VERSION` straight into the numeric field, which cannot hold
+  `1.5.0-alpha.1`. Here that field is `1,5,0,0` with Windows' pre-release flag, and the text fields
+  have the whole version. `project_version.cmake` gives the number (`CW_PROJECT_VERSION_NUMBERS`), and
+  `project_version_test.sh` checks that it agrees with `project_version.sh`.
+- **The icon** is the one the AppImage already has, in six sizes from 16 to 256
+  (`make_icon.py --ico`). Case Zero's new art was not taken: it says CZ. `make_icon.py` stays.
+
+**Checked on a Mac:** `project_version_test.sh`, and the CMake block run by itself for `1.5.0-alpha.1`
+and `1.5.0`. `llvm-rc` compiles both, and `lld-link` puts six icon sizes and one version block in a test DLL.
+
+**Not checked:** a Windows build and the packaging script. Prediction: Explorer shows the icon, and
+Properties > Details shows `1.5.0-alpha.1`. No claim that antivirus results change.
