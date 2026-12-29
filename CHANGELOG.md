@@ -13,8 +13,8 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - On Mac, a new setting, MetalFX Upscaling, makes the picture sharper when the window is larger than the
   resolution you picked. It is on at first, and you can turn it off at any time under Display, without a restart. While
   it is on, picking a resolution no longer changes the size of the window.
-- On ultrawide screens, cutscenes are no longer zoomed in. They now show the whole 16:9 picture, centred with
-  black bars at the sides, instead of losing the top and bottom of every shot.
+- On ultrawide screens, cutscenes are no longer zoomed in. They now fill the screen with the whole height of every
+  shot, instead of losing the top and bottom, and show more at the sides.
 - On Windows, the game's program file now has an icon, a name and a version number.
 
 ## [1.5.0-alpha.1] - 2026-12-27

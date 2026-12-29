@@ -26,7 +26,7 @@ controller stays with the game**, so a value can be changed while playing.
 
 | row | takes effect |
 |---|---|
-| frame cap, VSync, zombie detail, shadows, field of view, quick camera, camera follow, shadow bias, mouse sensitivity | at once |
+| frame cap, VSync, zombie detail, shadows, field of view, quick camera, camera follow, ultrawide cutscenes, shadow bias, mouse sensitivity | at once |
 | resolution | when picked, with one short stall |
 | frames in flight | at the next frame, with one short stall |
 | anti-aliasing | after a restart: the EDRAM image and every pipeline state their sample count. "Save to my settings" first, because a restart reads the file |
@@ -35,8 +35,8 @@ An environment variable that pins a value (`CW_FPS_CAP`, `CW_VK_RES`, ...) still
 
 **Your settings file is not touched.** What the panel sets is in force and is not written,
 not even by a later save of something else (F6, the settings menu). "Save to my settings" writes
-it; "Back to my settings" returns to what the file holds. Frames in flight and camera follow are
-not settings, so they are not saved there.
+it; "Back to my settings" returns to what the file holds. Frames in flight, camera follow and
+ultrawide cutscenes are not settings, so they are not saved there.
 
 **Sides A and B.** Each holds a full set of values and its own numbers: the median and 99th
 percentile frame time, and the input delay (`docs/input-delay-timer.md`). The panel starts on A;
@@ -58,9 +58,14 @@ quick camera does.
 advance the stick camera's smoothing as the equivalent 60 fps frames would. It never slows a
 shorter frame, and the mouse camera is left alone. `CW_QUICK_CAMERA=0/1` overrides the setting.
 
-**Rows Case West does not offer:** ultrawide cutscenes (out of scope for this backport), world
-detail, brightness, MetalFX and the speedrun block switch have no Case West setting or are Case
-Zero-only features.
+**Rows Case West does not offer:** world detail, brightness and the speedrun block switch have no Case
+West setting. MetalFX has one, on the Display tab of the settings menu.
+
+**Ultrawide cutscenes** is for a resolution wider than 16:9. On, the default, fills the width; off
+shows only the 16:9 picture the scene was made for, between black bars. The camera is the same, so
+Shift+F5 compares the two in the middle of a shot. In a window narrower than the picture, off also makes
+it larger, because the 16:9 part then fills the window. At the sides, look for objects that come and go
+and for people waiting for their cue: the title draws for its own 16:9 view.
 
 **The Game tab** changes the game itself, and nothing in it is saved to the settings.
 - *Time of day* holds the hour the lighting uses. The mission clock runs on.

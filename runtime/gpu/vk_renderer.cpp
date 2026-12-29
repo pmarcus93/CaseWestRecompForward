@@ -1697,7 +1697,7 @@ inline bool NarrowMode()
     return uint64_t(w) * 9 < uint64_t(h) * 16;
 }
 
-// CUTSCENES ON A WIDE SURFACE ARE FRAMED AT 16:9 (2026-12-28).
+// CUTSCENES ON A WIDE SURFACE ARE FRAMED AT 16:9 (Case Zero 5f954e1 and 1b1d789).
 //
 // A cutscene's camera is authored for 16:9 and, unlike the roaming camera, is not widened
 // by cpu/camera_fov.cpp. The wide patch keeps the horizontal of a composite and narrows
@@ -1705,14 +1705,20 @@ inline bool NarrowMode()
 // cutscene looked zoomed in on an ultrawide screen. So while an EXCLUSIVE cinematic runs
 // the composite takes the raw form's treatment instead (x divided by k). The authored
 // frame then fills the central 16:9 of the surface at full height, where the UI already
-// is, and the present shows only that rectangle. The sides are cropped away rather than
-// shown, because the title culled them: its frustum is the 16:9 one.
+// is, and the sides hold what the scene has beyond it.
+//
+// THE SIDES ARE SHOWN BY DEFAULT, or cropped at the present to leave black bars
+// (VkRenderer_SetCutsceneWide, the live panel's "Ultrawide cutscenes"). The projection is the same
+// either way, so the two can be switched in the middle of a shot. What the sides can lack:
+// the title culls to its own 16:9 frustum, and the scene was staged for that frame.
 //
 // Two flags, because the swap that ends frame N also begins frame N+1: `g_cineFraming` is
 // the frame being recorded, `g_cineFramingPresent` the one being presented. Both belong to
 // the thread that makes the renderer calls. CW_VK_NO_CINE_FRAMING=1 is the control arm.
 bool g_cineFraming = false;
 bool g_cineFramingPresent = false;
+std::atomic<bool> g_cineWide{ true };   // any thread sets it, the swap reads it
+bool g_cineBarsPresent = false;         // the frame being presented is cropped to 16:9
 // CW_VK_CINE_FRAMING_TRACE=1: the first composite camera of each frame.
 float g_cineTraceB = 0.0f, g_cineTraceFwd[3] = {};
 uint32_t g_cineTraceN = 0;
@@ -1734,14 +1740,14 @@ inline float WideFovFactor()
     return (9.0f * float(w)) / (16.0f * float(h));
 }
 
-// The part of a presented frame the player sees: all of it, or during a cutscene on a wide
-// surface the central 16:9 (see g_cineFraming). `w` x `h` is whatever image is being
+// The part of a presented frame the player sees: all of it, or the central 16:9 for a
+// cutscene shown with bars (see g_cineFraming). `w` x `h` is whatever image is being
 // shown — the internal resolution, or MetalFX's output, which has the same shape.
 inline void PresentedColumns(uint32_t w, uint32_t h, uint32_t& x, uint32_t& cw)
 {
     x = 0;
     cw = w;
-    if (!g_cineFramingPresent)
+    if (!g_cineBarsPresent)
         return;
     const uint32_t c = uint32_t(uint64_t(h) * 16 / 9) & ~1u;
     if (!c || c >= w)
@@ -18320,7 +18326,7 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
     // they exist, because a reused swapchain image still holds whatever was blitted
     // into it the last time around — including a stale frame from before a resize.
     static const bool stretchArm = EnvOn("CW_VK_STRETCH");
-    // A cutscene on a wide surface shows its central 16:9, and the fit below turns that
+    // A cutscene shown with bars presents its central 16:9, and the fit below turns that
     // into side bars (or into the whole window, when the window itself is 16:9).
     uint32_t srcX = 0, srcW = width;
     PresentedColumns(width, height, srcX, srcW);
@@ -29186,6 +29192,10 @@ void CineFraming_NextFrame(const uint8_t* base)
         g_cineTraceB = 0.0f;
     }
     g_cineFramingPresent = g_cineFraming;
+    // Read once a swap: the window blit and the host copy of one frame must agree.
+    static const bool bars = EnvOn("CW_VK_CINE_BARS");
+    g_cineBarsPresent =
+        g_cineFramingPresent && (bars || !g_cineWide.load(std::memory_order_relaxed));
     g_cineFraming = cine && !off;
 }
 
@@ -32849,6 +32859,27 @@ int VkRenderer_MsaaSamples()
 uint64_t VkRenderer_PresentRefreshNs()
 {
     return g_presentRefreshNs.load(std::memory_order_relaxed);
+}
+
+bool VkRenderer_WiderThan169()
+{
+    return WideMode();
+}
+
+bool VkRenderer_CutscenePinned()
+{
+    static const bool on = EnvOn("CW_VK_CINE_BARS") || EnvOn("CW_VK_NO_CINE_FRAMING");
+    return on;
+}
+
+bool VkRenderer_CutsceneWide()
+{
+    return g_cineWide.load(std::memory_order_relaxed);
+}
+
+void VkRenderer_SetCutsceneWide(bool wide)
+{
+    g_cineWide.store(wide, std::memory_order_relaxed);
 }
 
 float VkRenderer_WideFovFactor()
