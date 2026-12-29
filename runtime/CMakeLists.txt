@@ -367,6 +367,9 @@ add_executable(cw_runtime
     cpu/pc_options_cw.cpp            # the Visuals panel's guest-side half (Case Zero part 60, default path only)
     cpu/input_latency.cpp            # when the title reads the controller (Case Zero v1.6.0)
     cpu/input_timer_guest.cpp        # the input delay timer: its Case West addresses
+    cpu/live_values.cpp              # the title's named values, for the live panel
+    cpu/live_zone.cpp                # which zone the player is in, for the live panel
+    cpu/hitch_recorder.cpp           # the title's own frame timings, for the Hitches tab
     cpu/fe_probe.cpp                 # frontend cFEMeter widget probe (findings 35-39)
     cpu/gap_probe.cpp                # counts calls into the 7 functions with untranslated instructions
     # cpu/guest_probe.cpp and cpu/debug_tunables.cpp are Case Zero's per-title reverse
@@ -442,8 +445,13 @@ add_executable(cw_runtime
     host/settings_menu_draw.cpp      # where they are drawn and clicked
     host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
     host/ui_strings.cpp              # the launcher's and settings panel's strings in the subtitle language (Case Zero 8c43c27, imported 2026-09-17)
+    host/dear_imgui.cpp              # Dear ImGui 1.93.1, vendored, compiled whole in the cwimgui namespace
     host/frame_start.cpp             # under a frame cap, when the title starts a frame
     host/input_timer.cpp             # the input delay timer: a press, followed to the display
+    host/hitch_list.cpp              # the long frames and what happened around them
+    host/live_panel.cpp              # the live tuning panel (F5, CW_LIVE_PANEL=1)
+    host/perf_panel.cpp              # the F6 performance panel, drawn with Dear ImGui
+    gpu/imgui_layer.cpp              # Dear ImGui over the finished frame
     host/window.cpp                  # phase 3; compiles to stubs without CW_HAVE_SDL
     host/png_icon.cpp                # the window icon from the player's own X_IMAGEID_GAME.PNG
     host/log_file.cpp                # part 105: stderr tee'd to cw_runtime.log beside the root
@@ -661,8 +669,8 @@ endif()
 # The open-file window on macOS. Objective-C++ because AppKit has no C API.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm host/app_icon_mac.mm)
-    target_link_libraries(cw_runtime PRIVATE "-framework AppKit")
+    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm host/app_icon_mac.mm host/metal_hud_mac.mm)
+    target_link_libraries(cw_runtime PRIVATE "-framework AppKit" "-framework QuartzCore")
 endif()
 
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
@@ -822,7 +830,7 @@ target_include_directories(settings_menu_test PRIVATE host)
 # (tools/perf_panel_test.cpp) and the readings themselves (tools/perf_stats_test.cpp).
 add_executable(perf_panel_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_panel_test.cpp
-    host/pacing_graph.cpp host/ui_font.cpp)
+    host/pacing_graph.cpp)
 target_include_directories(perf_panel_test PRIVATE host)
 add_executable(perf_stats_test EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/perf_stats_test.cpp host/perf_stats.cpp)

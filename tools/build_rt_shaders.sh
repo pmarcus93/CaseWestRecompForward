@@ -2,12 +2,11 @@
 # Compile the renderer's own shaders into committed SPIR-V headers, two arrays (VS and PS)
 # a pass:
 #   runtime/gpu/gamma_ramp.hlsl  -> gamma_ramp_spv.h    the display gamma ramp at present
-#   runtime/gpu/panel_blend.hlsl -> panel_blend_spv.h   the performance panel below 100% opacity
 #
 # WHY A COMMITTED HEADER rather than a build-time compile: the runtime build must not depend
 # on DXC, which lives in the XenosRecomp checkout. The shaders are short and change rarely.
 #
-#   tools/build_rt_shaders.sh [pass ...]      e.g. panel_blend; every pass without one
+#   tools/build_rt_shaders.sh [pass ...]      e.g. gamma_ramp; every pass without one
 #
 # XENOS_ROOT names the XenosRecomp checkout; default ~/GithubRepo/XenosRecomp. The name is
 # Case Zero's, which also compiles its ray tracing passes with it; those are not here.
@@ -55,4 +54,3 @@ PYEOF
 }
 
 build_pass gamma_ramp kGammaRamp
-build_pass panel_blend kPanelBlend

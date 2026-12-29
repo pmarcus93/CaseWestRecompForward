@@ -1,7 +1,10 @@
 #include "memory_log.h"
+#include "perf_stats.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <mutex>
 
 #include "../kernel/heap.h"
 
@@ -21,6 +24,11 @@ namespace
 {
 
 using Clock = std::chrono::steady_clock;
+
+Memory g_lastMemory;                       // under g_mutex
+std::mutex g_mutex;
+std::atomic<int64_t> g_asked{ 0 };         // steady_clock ticks of the last KeepAsked
+bool g_logDue = false;                     // renderer thread only; set by Due
 
 double ProcessMb()
 {
@@ -90,16 +98,44 @@ double SystemFreeMb()
 
 bool Due()
 {
-    static Clock::time_point next{};
+    static Clock::time_point next{}, nextAsked{};
     const auto now = Clock::now();
-    if (now < next)
-        return false;
-    next = now + std::chrono::seconds(10);
-    return true;
+    g_logDue = now >= next;
+    if (g_logDue)
+        next = now + std::chrono::seconds(10);
+    const int64_t askedTicks = g_asked.load(std::memory_order_relaxed);
+    const auto asked = askedTicks ? Clock::time_point(Clock::duration(askedTicks))
+                                  : Clock::time_point{};
+    const bool wanted = askedTicks && now - asked < std::chrono::seconds(2) && now >= nextAsked;
+    if (wanted)
+        nextAsked = now + std::chrono::seconds(1);
+    return g_logDue || wanted;
+}
+
+void KeepAsked()
+{
+    g_asked.store(Clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+}
+
+Memory Last()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_lastMemory;
 }
 
 void Write(const GpuMemory& gpu)
 {
+    {
+        constexpr double kMb = 1048576.0;
+        size_t free = 0, largest = 0, size = 0;
+        g_heap.PhysicalFree(free, largest, size);
+        const Memory m{ true, gpu, ProcessMb(), SystemFreeMb(), double(size) / kMb,
+                        double(free) / kMb, double(largest) / kMb };
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_lastMemory = m;
+    }
+    if (!g_logDue)
+        return;
     static const Clock::time_point start = Clock::now();
     char priv[32] = "", sys[40] = "", used[64] = "";
     if (const double mb = PrivateMb(); mb >= 0.0)
@@ -118,3 +154,12 @@ void Write(const GpuMemory& gpu)
 }
 
 }   // namespace MemoryLog
+
+namespace PerfStats
+{
+Memory MemoryNow()
+{
+    MemoryLog::KeepAsked();
+    return MemoryLog::Last();
+}
+} // namespace PerfStats

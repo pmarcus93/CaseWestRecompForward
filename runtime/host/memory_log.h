@@ -25,8 +25,21 @@ struct GpuMemory
     double budgetMb = -1.0;    // what the driver says it can have now
 };
 
-// True when the next line is due, so the caller gathers its numbers only then.
+// The same numbers for the live panel's Memory tab, with the 512 MB block that stands for the
+// console's memory.
+struct Memory
+{
+    bool ready = false;
+    GpuMemory gpu;
+    double processMb = -1.0, systemFreeMb = -1.0;   // -1 = not told here
+    double consoleMb = 0.0, consoleFreeMb = 0.0, consoleLargestMb = 0.0;
+};
+
+// True when the next line is due, so the caller gathers its numbers only then. While the live
+// panel asks (MemoryNow) that is once a second, and only every tenth is written to the log.
 bool Due();
 void Write(const GpuMemory& gpu);
+void KeepAsked();                 // the live panel's MemoryNow asks for a fresh sample
+Memory Last();
 
 }   // namespace MemoryLog

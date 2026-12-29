@@ -171,6 +171,8 @@ void Host_DebugMenuSetVisible(bool) {}
 bool Host_DebugMenuConsumeAction(uint32_t&, int32_t&) { return false; }
 bool Host_DebugOverlayRender(std::vector<uint8_t>&, uint32_t&, uint32_t&, uint32_t&,
                             uint32_t&, uint32_t&, uint32_t&) { return false; }
+bool Host_OtherPanelUp() { return false; }
+void Host_LivePanelHeadless() {}
 int Host_DisplayRefreshHz() { return 0; }
 uint64_t Host_DisplayRefreshNs() { return 0; }
 bool Host_VulkanSwapchainWanted() { return false; }
@@ -224,6 +226,7 @@ CzPadLayout Host_PadLayout()
 #include "settings.h"
 #include "pacing_graph.h"
 #include "input_timer.h"
+#include "live_panel.h"
 #include "settings_menu.h"
 #include "ui_font.h"
 #include "ui_strings.h"
@@ -246,6 +249,7 @@ CzPadLayout Host_PadLayout()
 // The window's CAMetalLayer, made on the main thread at window creation; the renderer
 // thread builds its Vulkan surface from it (Host_VulkanCreateSurface).
 static void* g_metalLayer = nullptr;
+#include "metal_hud.h"
 #endif
 
 namespace {
@@ -777,6 +781,17 @@ constexpr int kDefaultWidth = 1280, kDefaultHeight = 720;
 // out of the 360 XEX), so the menu is HOST property end to end: laid out by
 // host/settings_menu_draw.cpp, driven from the pad seam in cpu/pc_options_cw.cpp, persisted
 // by settings.cpp.
+bool OverlayWanted()
+{
+    return g_debugOverlayVisible.load(std::memory_order_acquire) || Settings_OverlayVisible();
+}
+
+// The live panel is open and on top, so the keyboard and the mouse are its own.
+bool LivePanelHasInput()
+{
+    return LivePanel::Open() && !OverlayWanted();
+}
+
 template <typename Rect>
 void EmitDebugOverlay(int w, int h, Rect&& rect)   // rect(x,y,w,h,r,g,b,a)
 {
@@ -842,8 +857,7 @@ void EmitDebugOverlay(int w, int h, Rect&& rect)   // rect(x,y,w,h,r,g,b,a)
 void DrawDebugOverlay()
 {
     std::lock_guard<std::mutex> lock(g_debugOverlayMutex);
-    if (!g_debugOverlayVisible.load(std::memory_order_acquire) &&
-        !Settings_OverlayVisible())
+    if (!OverlayWanted())
         return;
     int w = 0, h = 0;
     SDL_GetRendererOutputSize(g_renderer, &w, &h);
@@ -1261,7 +1275,7 @@ void NativeKbmKeyEvent(const SDL_KeyboardEvent& e, bool down)
     if (bit)
     {
         wasd = down ? (wasd | bit) : (wasd & ~bit);
-        NativeKbm_MoveKeys(wasd);
+        NativeKbm_MoveKeys(LivePanelHasInput() ? 0 : wasd);
     }
     const uint16_t vk = ScancodeToVk(sc);
     if (!vk)
@@ -1281,7 +1295,7 @@ void NativeKbmKeyEvent(const SDL_KeyboardEvent& e, bool down)
         inPanel[sc] = true;
     if (!g_keyboardFocus || inPanel[sc] ||
         g_debugOverlayVisible.load(std::memory_order_acquire) ||
-        Settings_OverlayVisible() || CwOverlay_Open())
+        Settings_OverlayVisible() || CwOverlay_Open() || LivePanelHasInput())
         return;
     if (down)
         NativeKbm_NoteDeviceInput(false);
@@ -1352,7 +1366,7 @@ HostPadState ReadKeyboard()
         // the merge below would add a second meaning to them (E is the pad's X there,
         // which applies a resolution, and Q its Y, which resets a row).
         if (g_debugOverlayVisible.load(std::memory_order_acquire) || CwOverlay_Open() ||
-            Settings_OverlayVisible())
+            Settings_OverlayVisible() || LivePanelHasInput())
             return s;
 
         // Part 92: with the NATIVE keyboard live — key bindings spliced into
@@ -2096,6 +2110,9 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
         readAt = now;
     }
     m.refreshNs = refreshNs;
+#if defined(__APPLE__)
+    m.metalHud = true;
+#endif
     return m;
 }
 
@@ -3158,8 +3175,7 @@ bool Host_DebugOverlayRender(std::vector<uint8_t>& rgba, uint32_t& width, uint32
     // and the caller scales the returned rectangle to whatever the window is.
     constexpr int kW = 1280, kH = 720;
     std::lock_guard<std::mutex> lock(g_debugOverlayMutex);
-    if (!g_active || (!g_debugOverlayVisible.load(std::memory_order_acquire) &&
-                      !Settings_OverlayVisible()))
+    if (!g_active || !OverlayWanted())
         return false;
 
     // The panel's rectangle, computed the same way EmitDebugOverlay does. Taken from its
@@ -3353,6 +3369,9 @@ SettingsMenu::Machine Host_PanelMachine()
             m.sizes.emplace_back(kStandardRes[i][0], kStandardRes[i][1]);
     VkRenderer_RunningInternalRes(&m.runningW, &m.runningH);
     m.runningMsaa = VkRenderer_MsaaSamples();
+#if defined(__APPLE__)
+    m.metalHud = true;
+#endif
     m.rayTracing = VkRenderer_RtAvailable();
     return m;
 }
@@ -3434,6 +3453,146 @@ static void PanelPointer(int mx, int my, SettingsMenu::PanelInput::Kind kind, in
         SettingsMenu::QueuePanelInput(in);
 }
 
+bool Host_OtherPanelUp() { return OverlayWanted(); }
+
+// THE LIVE PANEL'S KEYS AND MOUSE. True = the event was its own and goes no further. A key
+// let go is passed on too, so that one held while the panel opened does not stay down in the game.
+static bool LivePanelEvent(const SDL_Event& e)
+{
+    using LivePanel::Input;
+    if (!LivePanel::Enabled())
+        return false;
+    if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F5)
+    {
+        if (e.key.repeat)
+            return true;
+        if (e.key.keysym.mod & KMOD_SHIFT)
+            LivePanel::SwapSides();
+        else
+            LivePanel::Toggle();
+        if (LivePanelHasInput())
+        {
+            NativeKbm_MoveKeys(0);
+            NativeKbm_MouseButtons(0);
+        }
+        return true;
+    }
+    if (!LivePanelHasInput())
+        return false;
+    const auto at = [](int x, int y) {
+        int w = 1280, h = 720;       // headless: what CW_LIVE_PANEL_KEYS counts in
+        if (g_window)
+            SDL_GetWindowSize(g_window, &w, &h);
+        LivePanel::Feed({ .kind = Input::Move, .x = float(x) / float(std::max(w, 1)),
+                          .y = float(y) / float(std::max(h, 1)) });
+    };
+    switch (e.type)
+    {
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+            if (!e.key.repeat)       // Dear ImGui repeats a held key itself
+                LivePanel::Feed({ .kind = Input::Key, .code = int(e.key.keysym.scancode),
+                                  .down = e.type == SDL_KEYDOWN });
+            return e.type == SDL_KEYDOWN;
+        case SDL_TEXTINPUT:
+            LivePanel::Feed({ .kind = Input::Text, .text = e.text.text });
+            return true;
+        case SDL_MOUSEMOTION: at(e.motion.x, e.motion.y); return true;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+        {
+            const int button = e.button.button == SDL_BUTTON_LEFT    ? 0
+                               : e.button.button == SDL_BUTTON_RIGHT ? 1 : 2;
+            at(e.button.x, e.button.y);
+            LivePanel::Feed({ .kind = Input::Button, .code = button,
+                              .down = e.type == SDL_MOUSEBUTTONDOWN });
+            NativeKbm_MouseButtons(0);
+            return true;
+        }
+        case SDL_MOUSEWHEEL:
+            LivePanel::Feed({ .kind = Input::Wheel, .x = float(e.wheel.x),
+                              .y = float(e.wheel.y) });
+            return true;
+        default:
+            return false;
+    }
+}
+
+// CW_LIVE_PANEL_KEYS=START_S:STEP,STEP,... uses the panel on its own, two steps a second, so a
+// run can check it without a person or the window's focus. A step is one of SDL's key names
+// (S-F5 is Shift+F5), @X/Y (move the pointer there, in window points), HOLD, DROP or CLICK (the
+// left button), "TEXT (typed), or WAIT. `send` gets the events.
+template <typename Send> static void LivePanelScript(Send&& send)
+{
+    static const char* script = LivePanel::Enabled() ? getenv("CW_LIVE_PANEL_KEYS") : nullptr;
+    if (!script)
+        return;
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point next = Clock::now() + std::chrono::seconds(atoi(script));
+    static const char* key = strchr(script, ':');
+    static int mx = 0, my = 0;
+    if (!key || Clock::now() < next)
+        return;
+    next = Clock::now() + std::chrono::milliseconds(500);
+    std::string name(key + 1, strcspn(key + 1, ","));
+    key = strchr(key + 1, ',');
+    fprintf(stderr, "[live-panel] CW_LIVE_PANEL_KEYS: %s\n", name.c_str());
+    SDL_Event e{};
+    if (name[0] == '@')
+    {
+        if (sscanf(name.c_str(), "@%d/%d", &mx, &my) != 2)
+            return;
+        e.type = SDL_MOUSEMOTION;
+        e.motion.x = mx;
+        e.motion.y = my;
+        send(e);
+        return;
+    }
+    if (name[0] == '"')
+    {
+        e.type = SDL_TEXTINPUT;
+        snprintf(e.text.text, sizeof e.text.text, "%s", name.c_str() + 1);
+        send(e);
+        return;
+    }
+    if (name == "CLICK" || name == "HOLD" || name == "DROP")
+    {
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.x = mx;
+        e.button.y = my;
+        for (const uint32_t type : { SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP })
+            if (name == "CLICK" || (name == "HOLD") == (type == SDL_MOUSEBUTTONDOWN))
+            {
+                e.type = type;
+                send(e);
+            }
+        return;
+    }
+    if (name.rfind("S-", 0) == 0)
+    {
+        e.key.keysym.mod = KMOD_LSHIFT;
+        name.erase(0, 2);
+    }
+    e.key.keysym.sym = SDL_GetKeyFromName(name.c_str());
+    e.key.keysym.scancode = SDL_GetScancodeFromName(name.c_str());
+    if (e.key.keysym.scancode == SDL_SCANCODE_UNKNOWN)
+        return;
+    for (const uint32_t type : { SDL_KEYDOWN, SDL_KEYUP })
+    {
+        e.type = type;
+        e.key.state = type == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
+        send(e);
+    }
+}
+
+void Host_LivePanelHeadless()
+{
+    if (g_active || !LivePanel::Enabled())
+        return;
+    LivePanel::Start();
+    LivePanelScript([](SDL_Event& e) { LivePanelEvent(e); });
+}
+
 void Host_WindowRun()
 {
     if (!g_active)
@@ -3445,6 +3604,7 @@ void Host_WindowRun()
     const auto loopStart = lastTitle;
     bool sizedToGuest = false;
     InputTimer::Init();
+    LivePanel::Start();
 
     for (;;)
     {
@@ -3455,6 +3615,16 @@ void Host_WindowRun()
         // Text input follows the overlay's text boxes; off otherwise (the
         // SDL_StopTextInput at start-up, and why, are above).
         CwOverlay_SyncTextInput();
+        static bool panelText = false;    // the live panel's text boxes, the same way
+        if (LivePanel::WantsText() != panelText)
+        {
+            panelText = !panelText;
+            if (panelText)
+                SDL_StartTextInput();
+            else
+                SDL_StopTextInput();
+        }
+        LivePanelScript([](SDL_Event& e) { SDL_PushEvent(&e); });
         SDL_Event e;
         static bool panelClick = false;   // a button went down in the panel and is still down
         if (panelClick && !SDL_GetMouseState(nullptr, nullptr))
@@ -3468,6 +3638,11 @@ void Host_WindowRun()
             // keyboard, mouse and pad below, the way the F4 panel does.
             if (CwOverlay_QueueSdlEvent(e))
                 continue;
+            if (LivePanelEvent(e))
+            {
+                panelClick |= e.type == SDL_MOUSEBUTTONDOWN;
+                continue;
+            }
             switch (e.type)
             {
                 case SDL_QUIT:
@@ -3622,6 +3797,14 @@ void Host_WindowRun()
         if (const int pending = Settings_ConsumePendingDisplayMode(); pending >= 0)
             ApplyDisplayModeNow(CzDisplayMode(pending));
 
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+        // The Metal overlay follows its setting, from the thread that owns the layer.
+        static bool hud = false;
+        static const bool hudIsSystems = getenv("MTL_HUD_ENABLED") != nullptr;
+        if (const bool want = Settings_MetalHud(); want != hud && g_metalLayer && !hudIsSystems)
+            MetalHud_Show(g_metalLayer, hud = want);
+#endif
+
         // The renderer applied a new internal resolution (the panel's X press, or the
         // CW_VK_LIVE_RES_TEST arm) — a windowed window follows it (part 108).
         if (const uint64_t wh = g_pendingWindowRes.exchange(0, std::memory_order_acq_rel))
@@ -3680,7 +3863,7 @@ void Host_WindowRun()
             bool wantRel =
                 g_keyboardFocus &&
                 !g_debugOverlayVisible.load(std::memory_order_acquire) &&
-                !Settings_OverlayVisible() && !CwOverlay_Open();
+                !Settings_OverlayVisible() && !CwOverlay_Open() && !LivePanel::Open();
             // Clicking CLOSE closes the panel with the button still down. Captured, that
             // button is the pad's X, so wait for its release.
             if (panelClick && SDL_GetMouseState(nullptr, nullptr))

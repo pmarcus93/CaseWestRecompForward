@@ -352,6 +352,11 @@ SettingsMenu::Machine Host_PanelMachine();
 bool Host_DebugOverlayRender(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height,
                              uint32_t& x, uint32_t& y, uint32_t& baseW, uint32_t& baseH);
 
+// The F4 menu or the settings panel is up: the live tuning panel (host/live_panel.h) hides.
+bool Host_OtherPanelUp();
+// CW_LIVE_PANEL_KEYS in a run with no window. Once per frame, on the thread that draws.
+void Host_LivePanelHeadless();
+
 // The refresh rate of the display the window is on, in whole Hz (0 = not known yet).
 // Re-read once a second by the window thread; safe to call from any thread.
 int Host_DisplayRefreshHz();
