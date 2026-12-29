@@ -48,6 +48,7 @@
 #include <mutex>
 #include <vector>
 
+#include "caller_lr.h"
 #include "pc_options_cw.h"
 
 #include <ppc_config.h>   // ppc_context.h #errors without it
@@ -101,6 +102,7 @@ uint32_t OptionsVisualHash(PPCContext& ctx, uint8_t* base)
     PPCContext saved = ctx;
     ctx.r3.u64 = kOptionsVisualName;
     ctx.r4.u64 = kOptionsVisualLen;
+    CW_RESET_CALLER_LR(ctx);
     __imp__sub_827815D0(ctx, base);
     const uint32_t h = ctx.r3.u32;
     ctx = saved;

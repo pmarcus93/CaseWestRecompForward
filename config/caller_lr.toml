@@ -1,0 +1,33 @@
+# Caller-LR targets for XenonRecomp's `skip_lr` option (config/CaseWest.toml
+# `caller_lr_file_path`). Generated/maintained by hand: this is the small set of guest
+# functions whose port hooks read the calling guest LR on entry as their call-site
+# discriminator. Every other runtime read of LR is diagnostic and prints `n/a` under
+# skip_lr instead of a stale value.
+#
+# For a direct `bl` to one of these addresses the recompiler emits the LR store
+# (`ctx.lr = return_address`) that skip_lr otherwise suppresses. Every indirect call
+# (`bctrl`) keeps its LR store because its target is known only at runtime (needed for
+# the virtual camera-parameter getter below). XenonRecomp also closes this set over
+# tail branches and seeds it with functions that perform an indirect tail call
+# (`bctr`/`bnectr`), so a tracked function reached by a tail call still sees its caller's
+# return address and an untracked call never sees a stale tracked value.
+#
+# The four targets below are the Case West behavioural readers from
+# docs/register-hazards.md ("Who reads the caller's address (LR)"). No fifth was found;
+# every other runtime LR read prints or labels a log row only.
+#
+# Addresses:
+#   0x82792530  zombie_heap.cpp   sub_82792530  block growth at return 0x82588994
+#   0x82790278  zombie_heap.cpp   sub_82790278  heap growth at return 0x825889AC
+#   0x8246D1A0  camera_fov.cpp    sub_8246D1A0  FOV substitution at return 0x8246F730
+#                                              (virtual call through a vtable slot)
+#   0x829CADE4  imports.cpp       __imp__XamGetSystemVersion  session-wrapper check at
+#                                              returns 0x82606798 / 0x82606D5C
+[[caller_lr]]
+address = 0x82792530
+[[caller_lr]]
+address = 0x82790278
+[[caller_lr]]
+address = 0x8246D1A0
+[[caller_lr]]
+address = 0x829CADE4

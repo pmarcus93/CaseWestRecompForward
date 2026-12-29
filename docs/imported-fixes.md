@@ -1010,7 +1010,7 @@ field=A5AD5AD8`. `A5AD5AD8` is `this+0x14`, the very field that site reads. The 
 At 3440x1440 the substitution hands the game **55.79°** in place of 43.0 (factor 1.3438):
 the angle whose 16:9 frustum covers the 21:9 view exactly. The renderer narrows the
 projection back, so the picture is unchanged while the culling covers all of it. **[Corrected
-2026-12-29, §64: the renderer did not narrow it back on this title, so the world was drawn
+2026-12-29, §65: the renderer did not narrow it back on this title, so the world was drawn
 stretched sideways until then.]** **16:9
 with the slider at 0 is untouched by construction** — the block is skipped unless the
 slider is non-zero or the aspect factor is not 1.
@@ -3455,7 +3455,50 @@ window gives that size too. MetalFX then has nothing to do until the window is m
 error during an upscale (the code for it has never run), the row seen in the launcher, fullscreen, MSAA, the live panel
 open while it upscales, Windows and Linux builds, and a person playing.
 
-## §64: Ultrawide and 16:10: cutscenes, tight spaces, the watch, and a stretch of our own (Case Zero v1.6.0), 2026-12-29
+## §64: The last register-local option: skip_lr with tracked caller identity (Case Zero #21: `3c2d3f7`), 2026-12-29
+
+| | |
+|---|---|
+| **From** | Case Zero `3c2d3f7` (PR #21), XenonRecomp patch 0018 (`patches/XenonRecomp/0018-skip_lr-keep-caller-identity-for-a-configured-set-of-hoo.patch`), and its `config/caller_lr.toml`, `tools/verify_caller_lr.py`, `runtime/cpu/caller_lr.h` and `caller_lr_selftest.cpp` |
+| **Change** | `skip_lr = true` with `caller_lr_file_path = "caller_lr.toml"` in `config/CaseWest.toml`. Generated code now writes `ctx.lr` only for direct calls to the four tracked targets (and their tail-branch closure) and for every `bctrl`; all other direct calls drop the store. The four targets are `sub_82792530` / `sub_82790278` (zombie-heap growth), `sub_8246D1A0` (camera FOV culling) and `0x829CADE4` (`__imp__XamGetSystemVersion`, session wrapper ranges) — the four behavioural readers documented in `docs/register-hazards.md`. No fifth was found. |
+| **Diagnostics** | `runtime/cpu/caller_lr.h` (`CW_*` macros) makes every non-behavioural LR read print `n/a` instead of a stale address, and saved-LR stack walks in `crash_report.cpp`, `guest_thread.cpp` and `KeBugCheck` report that the chain is unavailable. LR prints in `imports.cpp`, `fe_probe.cpp`, `rumble_guest.cpp` and the local-register tripwires were converted. `sub_82792530`, `sub_82790278`, `sub_8246D1A0` and `XamGetSystemVersion` keep direct `ctx.lr` reads because they are the tracked behavioural set. |
+| **Host calls** | `CW_RESET_CALLER_LR` clears the tracked field for host-initiated guest calls that have no guest return address: thread entry, `GuestCall` in `native_kbm.cpp`, `CallGuest` and debug-menu callbacks in `debug_tunables_cw.cpp`, the name-hash call in `pc_options_cw.cpp`, `CallMethod` in `storage_device_button.cpp`, command-processor/graphics ISRs in `gpu/vd.cpp`, the audio render-driver callback, and timer/APC routines in `kernel/imports.cpp`. |
+| **Files** | `config/CaseWest.toml`, `config/caller_lr.toml`, `runtime/cpu/caller_lr.h`, `runtime/cpu/caller_lr_selftest.cpp`, `tools/verify_caller_lr.py`, `runtime/cpu/{crash_report,debug_tunables_cw,fe_probe,guest_thread,local_register_tripwires,native_kbm,pc_options_cw,rumble_guest,storage_device_button}.cpp`, `runtime/gpu/vd.cpp`, `runtime/kernel/{audio,imports}.cpp`, `runtime/main.cpp`, `runtime/CMakeLists.txt`. |
+
+**What differs from Case Zero.** Case Zero's list has eight behavioural targets, including its co-op and
+online hooks (`coop_outfit_default`, `coop_items`, `online_log`, `native_kbm` camera capture). Case West has
+no co-op/online feature and `native_kbm.cpp` does not read LR here, so only the four readers above are
+tracked; the self-test was rewritten for Case West's two `XamGetSystemVersion` wrapper ranges and the
+`GuestCall` stale-LR clear (using the leaf guest function `sub_82833530` with a scratch stack). The zombie-heap
+and camera-FOV readers are verified by their generated call sites in `tools/verify_caller_lr.py`, since they
+need real guest objects; their live log gates remain in place. `tools/verify_caller_lr.py`'s address table,
+behavioural sites and generated-code range were rewritten for Case West (`0x82150000..0x829DC4B8`).
+
+**Checked here** (M4 Pro, macOS 27.x; headless where noted):
+
+| check | result |
+|---|---|
+| `config/CaseWest.toml` regeneration | clean recompiler log; `caller_lr: 4 configured target(s), 779 indirect-tail seed(s), 802 function(s) tracked after tail-branch closure`; `ppc_config.h` defines `PPC_CONFIG_SKIP_LR` and `PPC_CONFIG_CALLER_LR` |
+| `tools/verify_caller_lr.py` | gate OK: 1,994 direct calls with `ctx.lr`, 126,485 without; 30,468 `bctrl` with `ctx.lr`; 32,462 stores total; all five behavioural return addresses present (`0x82588994`, `0x825889AC`, `0x8246F730`, `0x82606798`, `0x82606D5C`) |
+| generated-code reduction | 32,462 `ctx.lr = ...` stores remain vs 158,947 in the options-off tree — 79.6% of LR stores removed |
+| negative gate control | removing the `XamGetSystemVersion` target makes `verify_caller_lr.py` fail with seven untracked direct-call stores |
+| `tools/find_local_register_hazards.py --ppc build-options-off` | 58,445 functions in 229 files; CLEAN: 0 hazards |
+| `tools/find_local_register_hazards.py --self-test` | 48 checks pass (42 known-answer and 6 image controls) |
+| `cw_runtime --smoke` | OK: every generated symbol resolved (58,692 entries), exit 0 |
+| `settings_menu_test`, `perf_panel_test`, `perf_stats_test`, `present_pacing_test`, `refresh_caps_test` | all pass |
+| `CW_CALLER_LR_SELFTEST=1` headless boot | `[caller-lr-test] OK: tracked caller identity holds (XamGetSystemVersion wrappers, GuestCall stale-LR clear)`; with `CW_XLIVE_COOP=1` the positive version check also passes; 0 guest faults |
+| headless boot to the renderer | renderer UP 1280x720, 1433 shaders; 0 guest faults; 0 `no translated shader` lines |
+| headless synthetic DebugJump route into a level (`CW_ZOMBIE_HEAP_GROWTH_MB=16`, `CW_FOV_PARAM_TRACE=1`, `CW_RING_TRACE=1`) | 0 guest faults, 0 `no translated shader`, `truncated=0`; both zombie-heap targets fired (`[zombieheap] SW Texture heap: 205054976 -> 188277760 bytes ...`, `[zombieheap] Zombie heap: 30177280 -> 46954496 bytes ...`); the FOV target fired at its tracked site (`[fovparam] lr=8246F730 ...`, then `site 8246F730 fired 61-63 times in the last second`); 10 `[fps]` windows reached 910-986 draws med |
+| `docs/register-hazards.md` | updated in place: the four-target list, header, gate and self-test are in, and `skip_lr` is on |
+
+**Not measured / owed.** A clean-machine guest CPU and wall-time A/B (Case Zero measured a 1.50 MB binary
+reduction and marked its guest saving as owed; no Case West frame-time or binary-size comparison has been
+made here), a picture-parity run, a human play sitting on a display (the route above was synthetic and
+headless), and Windows/Linux builds. The `skip_lr` control is
+the options-off tree from `tools/gen_ppc_options_off.sh` with `skip_lr = false` and no
+`caller_lr_file_path`; `CW_CALLER_LR_SELFTEST=1` is the runtime self-test switch.
+
+## §65: Ultrawide and 16:10: cutscenes, tight spaces, the watch, and a stretch of our own (Case Zero v1.6.0), 2026-12-29
 
 | | |
 |---|---|

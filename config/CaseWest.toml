@@ -193,10 +193,16 @@ switch_table_file_path = "CaseWest_switch_tables.toml"
 #              ON. Each becomes a C++ local that starts at zero in every function. The 7
 #              functions that read one before writing it are never reached, and
 #              runtime/cpu/local_register_tripwires.cpp reports it if one is.
-#   skip_lr    OFF. Three hooks and one import tell their callers apart by LR.
+#   skip_lr    ON, with caller_lr_file_path: LR is no longer written on every call.
+#              The small behavioural set of hooks that identifies its call site by
+#              caller LR is tracked in caller_lr.toml (the recompiler also closes it
+#              over tail calls and keeps bctrl's LR write). Non-behavioural
+#              diagnostics print `n/a` instead of a stale caller; see
+#              docs/register-hazards.md and docs/imported-fixes.md.
 #   non_argument, non_volatile
 #              OFF. They have real hazards and go on together, with a sync list.
-skip_lr = false
+skip_lr = true
+caller_lr_file_path = "caller_lr.toml"
 skip_msr = true
 ctr_as_local = true
 xer_as_local = true

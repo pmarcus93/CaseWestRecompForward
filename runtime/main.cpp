@@ -87,6 +87,10 @@ static int (*const __llvm_profile_write_file)(void) = nullptr;
 // layer's only other callers are the guest's own imports, and one arm does not earn a
 // header of its own.
 void FileImportsWriteSelfTest();
+// CW_CALLER_LR_SELFTEST=1: behavioural self-test for skip_lr's tracked caller LR
+// (cpu/caller_lr_selftest.cpp). Run after CwXlive_Start so CW_XLIVE_COOP=1 can turn
+// the XamGetSystemVersion positive check on.
+void CallerLr_SelfTest();
 
 namespace {
 
@@ -944,6 +948,7 @@ int main(int argc, char** argv)
     // never blocks, so this costs the boot nothing whether or not the player
     // has an account or a network.
     CwXlive_Start(XexTitleId());
+    CallerLr_SelfTest();
     // The bug-report capture (F8/F9): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.
     BugReport_Init();
