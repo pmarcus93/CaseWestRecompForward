@@ -3672,3 +3672,33 @@ back culled, 00019804 and 00019805 are the draws with a polygon offset, and 0001
 
 **Owed:** a longer look at hair, cut zombies, fences, plants and shadows, the GPU time it saves, the same fix in Case Zero, and
 Windows and Linux builds. The polygon offset is still applied without reading its enable bits (11 and 12).
+
+## §68: The Windows zip built on a Mac, and every version from one command (Case Zero #95 `a493f61`), 2026-12-30
+
+`docs/windows-build.md` says how to use it.
+
+| | |
+|---|---|
+| **Change** | `tools/release_build_windows_cross.sh` builds the Windows zip in a container, on an Apple Silicon Mac or x86-64 Linux. `tools/release_build_all.sh` builds all five files and gathers them |
+| **Files** | the two above, `tools/release_package_windows_cross.sh`, `tools/release/windows-cross/`, `tools/build_ffmpeg_lgpl.sh` |
+| **Different here** | The music for the decode check is `PressStartDR2.xma`. No RecompLauncher file. The packager refuses a file that names the builder's home folder. Eight cores |
+| **Not taken** | Case Zero's compiler cache for everyday builds (its #93). The containers have their own |
+
+**Found here:**
+
+- The Linux version did not compile: `pacing_graph.h` used `size_t` without `<cstddef>`. The Mac and Windows compilers accept it.
+- `tools/release_package_windows.ps1` did not ship `msvcp140_2.dll`, which `std::hypot` with three arguments needs
+  (`live_zone.cpp`). Its import check would have stopped the build.
+
+**Run** on an M4 Pro with eight cores, as a trial (`--untagged`):
+
+| | |
+|---|---|
+| Windows alone, first build | 10 minutes, 4 of them the compile. Microsoft's files and the other downloads were copied from Case Zero's volume, so add their download |
+| All five, most of it cached | 9 minutes |
+| Linux, AppImage, Steam Deck | GATE PASSED, on a clean Ubuntu 22.04 |
+| macOS | `--smoke` passes on the packaged app |
+| Windows | `--smoke` passes under Wine, 127 imports checked, none missing |
+| ffmpeg for Windows | 256 packets of the game's music, none refused, largest difference from the Linux build 1.5e-08 |
+
+**Owed:** the zip on a real Windows PC, `CW_WINE=0`, podman, a Linux host, the download from an empty volume, and a person playing each file.
