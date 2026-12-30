@@ -280,6 +280,9 @@ SDL_Window*   g_window = nullptr;
 // guard is `g_renderer` itself rather than a second flag so the two can never disagree.
 SDL_Renderer* g_renderer = nullptr;
 bool          g_wantVulkanSwapchain = false;
+// CW_HEADLESS_SURFACE=WxH with CW_NO_WINDOW: a swapchain of that size on a surface nobody sees
+// (VK_EXT_headless_surface), so the present path and MetalFX can be measured without a screen.
+bool          g_headlessSurface = false;
 // The window's DRAWABLE size, published by the event loop and read by the renderer's
 // pump thread. Atomics rather than an SDL call from the pump: SDL documents window
 // queries as belonging to the thread that created the window, and the renderer needs this
@@ -2726,6 +2729,15 @@ bool Host_WindowInit()
         fprintf(stderr, "[host] CW_NO_WINDOW=1 — headless: no window, no present, and "
                         "XamInputGetState answers with its neutral pad. This is the "
                         "control arm for every claim about phase 3.\n");
+        int w = 0, h = 0;
+        const char* size = getenv("CW_HEADLESS_SURFACE");
+        if (size && sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+        {
+            g_drawableW.store(uint32_t(w), std::memory_order_release);
+            g_drawableH.store(uint32_t(h), std::memory_order_release);
+            g_headlessSurface = true;
+            fprintf(stderr, "[host] CW_HEADLESS_SURFACE: presenting to an unseen %dx%d surface\n", w, h);
+        }
         return false;
     }
 
@@ -3225,7 +3237,7 @@ bool Host_DebugOverlayRender(std::vector<uint8_t>& rgba, uint32_t& width, uint32
 
 bool Host_VulkanSwapchainWanted()
 {
-    return g_active && g_wantVulkanSwapchain;
+    return g_headlessSurface || (g_active && g_wantVulkanSwapchain);
 }
 
 void Host_ShowRendererFailure(const char* why)
@@ -3266,6 +3278,8 @@ std::vector<const char*> Host_VulkanInstanceExtensions()
     std::vector<const char*> out;
     if (!Host_VulkanSwapchainWanted())
         return out;
+    if (g_headlessSurface)
+        return { VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME };
 #if defined(__APPLE__)
     // macOS builds its surface itself from the main-thread CAMetalLayer
     // (Host_VulkanCreateSurface), so the two extensions that needs are known and SDL is
@@ -3302,6 +3316,20 @@ bool Host_VulkanCreateSurface(void* instance, uint64_t* outSurface)
 {
     if (!Host_VulkanSwapchainWanted() || !instance || !outSurface)
         return false;
+    if (g_headlessSurface)
+    {
+        auto create = reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(vkGetInstanceProcAddr(
+            static_cast<VkInstance>(instance), "vkCreateHeadlessSurfaceEXT"));
+        VkHeadlessSurfaceCreateInfoEXT hci{ VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT };
+        VkSurfaceKHR hs = VK_NULL_HANDLE;
+        if (!create || create(static_cast<VkInstance>(instance), &hci, nullptr, &hs) != VK_SUCCESS)
+        {
+            fprintf(stderr, "[host] vkCreateHeadlessSurfaceEXT failed\n");
+            return false;
+        }
+        *outSurface = reinterpret_cast<uint64_t>(hs);
+        return true;
+    }
 #if defined(__APPLE__)
     // macOS: build the surface from the CAMetalLayer the WINDOW THREAD made (see
     // g_metalLayer). SDL_Vulkan_CreateSurface would create and attach a fresh NSView

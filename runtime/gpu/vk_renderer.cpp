@@ -14,6 +14,7 @@
 #include "vk_bringup.h"
 #include "../host/pacing_graph.h"
 #include "../host/perf_stats.h"
+#include "../host/refresh_caps.h"
 #include "../host/input_timer.h"
 #include "../host/live_panel.h"
 #include "imgui_layer.h"
@@ -5905,6 +5906,7 @@ struct Renderer
             uint64_t waitId = 0, beforeNs = 0, afterNs = 0, targetNs = 0;
         };
         Sent sent[64];
+        RefreshCaps::RefreshMeter meter;   // Apple: the screen's real period, for the cap
         ShownFrames shown;       // Apple: which display times are real, and why one is late
         uint64_t judgedId = 0, judgedNs = 0;   // the last present checked for lateness
         uint64_t catchups = 0;   // presents sent ASAP because the display fell behind
@@ -8923,7 +8925,7 @@ static uint64_t SteadyNs(std::chrono::steady_clock::time_point t)
 // The policy in force: the cap (two vblanks) against the refresh.
 static PresentPacing::Policy Pace_Policy()
 {
-    return PresentPacing::Classify(uint64_t(Vd_VblankPeriodUs()) * 2000, R->pace.refreshNs,
+    return PresentPacing::Classify(Vd_VblankPeriodNs() * 2, R->pace.refreshNs,
                                    R->pace.fractional);
 }
 
@@ -9009,7 +9011,12 @@ static void Pace_ShownFrame(uint32_t id, uint64_t shownNs)
                            : "none, or not on the screen's refreshes: the panels use present calls");
     }
     if (!r.real)
+    {
+        P.meter.Reset();
         return;
+    }
+    if (const uint64_t ns = P.meter.Next(shownNs, P.refreshNs))
+        Vd_RefreshMeasured(ns);
     const int64_t ago = int64_t(PresentPacing::ClockNowNs(P.clock)) - int64_t(shownNs);
     PacingGraph::AddSample(r.ms, PacingGraph::Source::Display,
                            int64_t(SteadyNs(std::chrono::steady_clock::now())) - ago, r.late);
@@ -9111,18 +9118,19 @@ void Pace_Collect()
     // distributions and reads as bad pacing whatever either was. A change closes the
     // window early (marked partial) and the next one starts clean; each line names the
     // cap, the refresh and the cadence it measured.
-    static int windowCapUs = 0;
-    const int capUs = Vd_VblankPeriodUs();
-    const bool capChanged = windowCapUs && capUs != windowCapUs;
+    static uint64_t windowCapNs = 0;
+    const uint64_t capNs = Vd_VblankPeriodNs();
+    const bool capChanged = windowCapNs &&
+        (capNs > windowCapNs ? capNs - windowCapNs : windowCapNs - capNs) * 1000 > windowCapNs;
     if (P.stats && (P.presented >= 1200 || (capChanged && P.presented)))
     {
         const double k = 100.0 / double(P.presented);
         const PresentPacing::Policy pol = PresentPacing::Classify(
-            uint64_t(windowCapUs) * 2000, P.refreshNs, P.fractional);
+            windowCapNs * 2, P.refreshNs, P.fractional);
         const uint64_t shown = R->pw.latencyCount.load(std::memory_order_relaxed);
         char capText[32];
-        if (windowCapUs > 1000)
-            snprintf(capText, sizeof capText, "cap %.2f fps", 500000.0 / double(windowCapUs));
+        if (windowCapNs > 1'000'000)
+            snprintf(capText, sizeof capText, "cap %.2f fps", 5e8 / double(windowCapNs));
         else
             snprintf(capText, sizeof capText, "cap OFF");
         fprintf(stderr, "[pace] %s on %.3f Hz (%s%s)%s: %llu presents, gap in "
@@ -9158,7 +9166,7 @@ void Pace_Collect()
         for (uint64_t& h : P.hist)
             h = 0;
     }
-    windowCapUs = capUs;
+    windowCapNs = capNs;
 }
 
 // What this present asks of the display: an absolute target on P.clock in ns, a
@@ -9183,13 +9191,15 @@ PaceRequest Pace_Target()
     // VK_EXT_present_timing forbids a target on them (VUID-VkPresentTimingsInfoEXT-12235).
     if (R->swap.mode != VK_PRESENT_MODE_FIFO_KHR)
         return req;
-    const uint64_t frameNs = uint64_t(Vd_VblankPeriodUs()) * 2000;   // two vblanks
+    const uint64_t frameNs = Vd_VblankPeriodNs() * 2;   // two vblanks
     const PresentPacing::Policy pol =
         PresentPacing::Classify(frameNs, P.refreshNs, P.fractional);
     // The same 0.1% rule as Pace_ReadRefresh: a measured period wobbles.
     const uint64_t dR = P.refreshNs > P.loggedRefreshNs ? P.refreshNs - P.loggedRefreshNs
                                                         : P.loggedRefreshNs - P.refreshNs;
-    if (pol.mode != P.loggedMode || frameNs != P.loggedFrameNs ||
+    const uint64_t dF = frameNs > P.loggedFrameNs ? frameNs - P.loggedFrameNs
+                                                  : P.loggedFrameNs - frameNs;
+    if (pol.mode != P.loggedMode || dF * 1000 > frameNs ||
         dR * 1000 > P.refreshNs)
     {
         const double ratio = double(frameNs) / double(P.refreshNs);
@@ -17056,14 +17066,19 @@ void ApplyPendingRenderScale();   // defined with the other public-seam appliers
 
 int RetireOldestFrame();
 std::atomic<uint32_t> g_fifWant{ 0 }, g_fifMax{ 0 };
+std::atomic<bool> g_fifFollowsCap{ false };   // macOS, until somebody sets a count
 
-// FRAMES IN FLIGHT, CHANGED DURING THE RUN (the live panel). The count is the ring's modulus
+uint32_t FramesInFlightForCap() { return Vd_EffectiveCapFps() > 0 ? 2 : 3; }
+
+// FRAMES IN FLIGHT, CHANGED DURING THE RUN (the frame cap on macOS, the live panel). The count is the ring's modulus
 // and the divisor of the arenas, so it may only change with the ring empty: every frame still
 // out is retired in order (its guest write-backs are owed to the title), the GPU is idle, and
 // the ring restarts at slot 0. Nothing is allocated; `frameSlots` covers every count offered.
 // One stall of a few frames per change, at the boundary where the arenas already grow.
 void ApplyFramesInFlight()
 {
+    if (g_fifFollowsCap.load(std::memory_order_relaxed))
+        g_fifWant.store(FramesInFlightForCap(), std::memory_order_relaxed);
     const uint32_t want = g_fifWant.load(std::memory_order_relaxed);
     if (want == R->framesInFlight || want < 1 || want > R->frameSlots)
         return;
@@ -28175,6 +28190,10 @@ bool InitCommon()
     // with three, 0 to 0.25 ms. Those are not Case West numbers (docs/imported-fixes.md
     // section 21). The price is one more frame of latency. CW_VK_FRAMES_IN_FLIGHT=2 is the
     // control; other platforms keep two, because their encode is not deferred.
+    //
+    // UNDER A FRAME CAP macOS USES TWO AS WELL (Case Zero 9502879): the third slot buys
+    // throughput, which a cap leaves unused. ApplyFramesInFlight follows the cap as it changes.
+    // A count given here or on the live panel stays as given.
 #if defined(__APPLE__)
     constexpr uint32_t kDefaultFramesInFlight = 3;
 #else
@@ -28216,6 +28235,9 @@ bool InitCommon()
     // Room for every slot up front, so that a change during the run allocates nothing. Not when
     // an instrument holds it at one: that would be reading the wrong frame.
     R->frameSlots = LivePanel::Enabled() && !heldAtOne ? kMaxFramesInFlight : R->framesInFlight;
+#if defined(__APPLE__)
+    g_fifFollowsCap.store(!fifEnv && !heldAtOne, std::memory_order_relaxed);
+#endif
     g_fifWant.store(R->framesInFlight, std::memory_order_relaxed);
     g_fifMax.store(R->frameSlots, std::memory_order_relaxed);
     fprintf(stderr, "[vk] frames in flight: %u%s\n", R->framesInFlight,
@@ -32979,6 +33001,11 @@ int VkRenderer_FramesInFlight() { return int(g_fifWant.load(std::memory_order_re
 int VkRenderer_FramesInFlightMax() { return int(g_fifMax.load(std::memory_order_relaxed)); }
 void VkRenderer_RequestFramesInFlight(int n)
 {
+    // What following the cap gives anyway is not a choice of a count: a switch of sides on the live
+    // panel asks for it too, and the next change of the cap must still be followed.
+    if (g_fifFollowsCap.load(std::memory_order_relaxed) && uint32_t(n) == FramesInFlightForCap())
+        return;
+    g_fifFollowsCap.store(false, std::memory_order_relaxed);
     g_fifWant.store(uint32_t(std::clamp(n, 1, std::max(1, VkRenderer_FramesInFlightMax()))),
                     std::memory_order_relaxed);
 }
