@@ -29,6 +29,28 @@ endif()
 # library rather than a disabled language.
 project(CaseWestRuntime C CXX)
 
+# COMPILER CACHE: ccache, when it is installed (-DCW_COMPILER_CACHE=OFF turns it off). A file
+# whose compiler, flags and source have not changed is copied from the cache, not compiled:
+# the recompiled image goes from 81 s to 1 s, in a new build directory too (docs/build-speed.md).
+# NOHASHDIR is what makes a second directory hit: -g would otherwise put the directory in the
+# key. It changes a path in the debug info, not the code. A launcher that is already chosen
+# wins (the Linux release container sets its own). Not on Windows, where it is untested.
+option(CW_COMPILER_CACHE "Compile through ccache when it is installed" ON)
+if(CW_COMPILER_CACHE AND NOT MSVC)
+    find_program(CW_CCACHE_PROGRAM ccache)
+    if(CW_CCACHE_PROGRAM)
+        foreach(lang C CXX)
+            if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
+                set(CMAKE_${lang}_COMPILER_LAUNCHER
+                    "${CMAKE_COMMAND};-E;env;CCACHE_NOHASHDIR=1;${CW_CCACHE_PROGRAM}")
+            endif()
+        endforeach()
+    else()
+        message(STATUS "Compiler cache: ccache not found; installing it makes rebuilds much faster")
+    endif()
+endif()
+message(STATUS "Compiler cache: C++ launcher '${CMAKE_CXX_COMPILER_LAUNCHER}'")
+
 # Windows: the CRT deprecates getenv, strerror, fopen and friends in favour of its own
 # _s variants. This runtime uses the standard ones throughout and deliberately keeps
 # doing so — they are what the POSIX build uses and a divergence here would be a
@@ -110,9 +132,10 @@ endif()
 # -O2; shipping -O3 would invalidate the corpus for a saving nobody has measured.
 # -g KEPT then SPLIT: the shipped file is stripped, the .debug sits beside it, and
 # crash_report's host pc still addr2lines. And it makes the gate free and decisive:
-# -g does not affect code generation and --strip-debug does not touch .text, so the
-# release .text is BYTE-IDENTICAL to the dev build's —
-# tools/release_text_identity.sh is that check.
+# both build types compile with the same flags, -g included, and --strip-debug does not touch
+# .text, so the release .text is BYTE-IDENTICAL to the dev build's —
+# tools/release_text_identity.sh is that check. Keep the two flag sets the same: Case Zero
+# found that taking -g away changes the code of a few recompiled files (docs/build-speed.md).
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -g -DNDEBUG"
     CACHE STRING "Flags used by the CXX compiler during RELEASE builds." FORCE)
 set(CMAKE_C_FLAGS_RELEASE   "-O2 -g -DNDEBUG"
@@ -271,18 +294,34 @@ if(CW_PPC_O3)
     message(STATUS "CW_PPC_O3: recompiled image at -O3")
 endif()
 
+# PRECOMPILED HEADER, for a build WITHOUT a compiler cache: every recompiled file includes
+# ppc_recomp_shared.h (1.8 MB), and reading it once takes the image from 81 s to 66 s with the
+# same code. Never together with the cache: ccache refuses a file that uses a precompiled
+# header, and when told to accept it, it misses in every new build directory. The condition
+# is here and not in the option's default because a build directory remembers the option.
+# timebase.h comes first so that its __rdtsc is defined before simde's <x86intrin.h> (gotcha 1).
+# Not on Windows, where it is untested. Numbers: docs/build-speed.md.
+option(CW_PPC_PCH "Precompile ppc_recomp_shared.h when there is no compiler cache" ON)
+if(CW_PPC_PCH AND NOT CMAKE_CXX_COMPILER_LAUNCHER AND NOT MSVC)
+    target_precompile_headers(ppc_image PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/cpu/timebase.h" "${PPC_TU_DIR}/ppc_recomp_shared.h")
+    message(STATUS "ppc_image: precompiled header on")
+endif()
+
 # CW_DEBUG_TUS — build named recompiled TUs at -O0 -fno-inline so a fault inside one
 # resolves to an exact line, and every line in those files carries its original PPC
 # mnemonic as a comment. Asura's Wrath established that host backtraces through
 # recompiled frames at -O2 are not merely imprecise but actively misleading (its
 # addr2line output named a function that was never called). Semicolon-separated
 # basenames:  cmake .. -DCW_DEBUG_TUS="ppc_recomp.148.cpp"
+# They skip the precompiled header, which is built at -O2: clang refuses it at -O0.
 set(CW_DEBUG_TUS "" CACHE STRING "Recompiled TU basenames to build at -O0")
 foreach(tu IN LISTS CW_DEBUG_TUS)
     if(EXISTS "${PPC_TU_DIR}/${tu}")
         message(STATUS "CW_DEBUG_TUS: ${tu} at -O0 -fno-inline")
-        set_source_files_properties("${PPC_TU_DIR}/${tu}" PROPERTIES COMPILE_OPTIONS
-            "-include;${CMAKE_CURRENT_SOURCE_DIR}/cpu/timebase.h;-O0;-fno-inline")
+        set_source_files_properties("${PPC_TU_DIR}/${tu}" PROPERTIES
+            COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/cpu/timebase.h;-O0;-fno-inline"
+            SKIP_PRECOMPILE_HEADERS ON)
     else()
         message(WARNING "CW_DEBUG_TUS: no such TU ${PPC_TU_DIR}/${tu}")
     endif()
@@ -808,7 +847,10 @@ endif()
 option(CW_DECK "Steam Deck variant: native-resolution settings defaults" OFF)
 if(CW_DECK)
     message(STATUS "CW_DECK: settings defaults are 1280x800 fullscreen-desktop")
-    target_compile_definitions(cw_runtime PRIVATE CW_DECK_DEFAULTS)
+    # On the one file that reads it, so that the Deck build takes every other object from the
+    # desktop build's cache.
+    set_source_files_properties(host/settings.cpp PROPERTIES
+        COMPILE_DEFINITIONS CW_DECK_DEFAULTS)
 endif()
 
 if(CW_SPLIT_DEBUG)
