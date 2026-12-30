@@ -3721,3 +3721,40 @@ header on. Configured with the Linux container's launcher, all 384 compile comma
 The Linux and Steam Deck release builds pass their identity check, and the macOS one passes `--smoke` on the packaged app.
 
 **Owed:** a native Windows build, and a person playing a build made from the cache.
+
+## §70: A worker could write outside its result array, and spoil the saved pipeline cache (Case Zero #91 `f6542fc`, #92 `f646874`), 2026-12-30
+
+**The defect.** The guard pool's workers took a job number and only then compared it with the count. Between the two, the
+next frame could install a longer list and a new result array. The old number then passed, and the worker wrote into a list
+it had no claim on, or past the end of the array. In Case Zero this crashed as the menu loaded, and one such write went into the
+pipeline cache in memory: it was saved, and every later start with that file ended at once.
+[Case Zero's record](https://github.com/pmarcus93/CaseZeroRecompForward/blob/master/docs/guard-pool-claims.md) has the evidence.
+
+| | |
+|---|---|
+| **Change** | The claim and the count carry the list's number, and a claim is a compare-and-swap, as the parallel recorder already did (§21). A saved pipeline cache ends in a stamp with a checksum. One without a stamp is dropped once and built again |
+| **Files** | `runtime/gpu/vk_renderer.cpp`, `runtime/gpu/pipeline_cache_file.h` (new), `tools/pipeline_cache_file_test.cpp` (new), `runtime/CMakeLists.txt` |
+| **Method** | The usual three-way merge. Two conflicts, both between neighbouring lines. No guest addresses |
+| **In the log** | `[vk] parallel guard: refused a stale job claim`, once, when a machine meets the race. `[vk] pipeline cache: NOT USED (...)` when a file is dropped |
+
+**The race is here too.** M4 Pro, headless, 240 fps cap, 22 s from the start, with a 100 us sleep added inside the window
+in both arms (temporary code):
+
+| | starts | stale claims that ran | refused |
+|---|---|---|---|
+| before | 3 | 171, 81 and 103 | |
+| now | 3 | 0 | seen in all 3 |
+
+None of the stale claims was outside the array, so **a crash from this has not been shown in Case West**. Without the sleep,
+four starts of the new code met no stale claim.
+
+| saved cache, M4 Pro | result |
+|---|---|
+| from the old code | dropped, built again, and used at the next start |
+| from the new code | used |
+| one bit changed | dropped as damaged, built again |
+
+**Checked:** `pipeline_cache_file_test` and `--smoke` pass, with 0 guest faults and 0 missing shaders in every run. A trial
+Windows zip, cross-built on a Mac, starts under Wine with a software graphics driver and draws.
+
+**Owed:** a play session, Linux builds, and the Windows zip on a real PC.

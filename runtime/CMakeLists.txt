@@ -1039,6 +1039,12 @@ add_executable(vk_bringup_test EXCLUDE_FROM_ALL
 target_include_directories(vk_bringup_test PRIVATE gpu)
 target_link_libraries(vk_bringup_test PRIVATE Vulkan::Vulkan)
 
+# THE PIPELINE CACHE STAMP'S CHECK (tools/pipeline_cache_file_test.cpp): every kind of damaged or
+# old file is dropped, a good one is kept. Exit 1 = a prediction failed.
+add_executable(pipeline_cache_file_test EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/pipeline_cache_file_test.cpp)
+target_include_directories(pipeline_cache_file_test PRIVATE gpu)
+
 # THE METALFX SCALER'S CONTRACT (tools/metalfx_upscaler_test.mm): "true" means that the event
 # will be signalled, "false" that nothing was committed. Needs a Mac's GPU, no window.
 if(APPLE)

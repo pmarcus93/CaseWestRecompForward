@@ -24,6 +24,9 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - On Windows, the game's program file now has an icon, a name and a version number.
 - Fixed: some objects flickered, such as the binder boxes on the top shelf of the first maintenance room. The
   game drew the inside of an object over its outside.
+- Fixed: a rare memory error that could crash the game while the menu loads, and could stop it from starting again
+  afterwards. It crashed that way in Case Zero; nobody has reported it here. The first start after updating may be
+  slower, because the game rebuilds a file that the error could have damaged.
 
 ## [1.5.0-alpha.1] - 2026-12-27
 
