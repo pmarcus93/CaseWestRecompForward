@@ -181,7 +181,8 @@ cmake --build runtime/build
 ./runtime/build/cw_runtime --smoke
 ```
 
-- [Windows](docs/windows-build.md): the toolchain and the build. Not yet run for this version.
+- [Windows](docs/windows-build.md): the build, on a Mac, Linux or Windows, and one command that builds
+  every version on a Mac. Nobody has played the Windows version yet.
 - [docs/backport-case-zero-forward.md](docs/backport-case-zero-forward.md): what is planned for this
   version, and what is left out.
 - [docs/gotchas.md](docs/gotchas.md): where to start if you are porting a *different* Xbox 360 game

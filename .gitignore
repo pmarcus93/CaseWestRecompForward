@@ -45,6 +45,11 @@ assets/game_kbm/
 /dist/
 # Variant packaging output (CW_PKG_OUT — tools/release_build_steamdeck.sh), same reason.
 /dist-steamdeck/
+# The Windows cross build's zip, and the folder tools/release_build_all.sh gathers into.
+/dist-wincross/
+/dist-release/
+# The cross build's progress page and logs. Its cache is a Docker volume.
+/thirdparty/wincross/
 /thirdparty/sdl2/
 /thirdparty/ffmpeg-lgpl/
 /thirdparty/macos/

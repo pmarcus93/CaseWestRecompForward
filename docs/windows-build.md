@@ -1,11 +1,46 @@
 # Building the Windows version
 
-**Not yet run for this version.** The commands are Case Zero's, whose Windows builds are made this way, with
-Case West's names. Correct this page after the first build.
+There are two ways: cross-built on a Mac or Linux, or built on a Windows PC. **Nobody has played either on Windows yet.**
+
+## On a Mac or Linux
+
+```
+CW_ACCEPT_MS_LICENSE=1 tools/release_build_windows_cross.sh   # add --untagged for a trial
+```
+
+The zip goes to `dist-wincross/`. It needs Docker (or podman, not tried), the game unpacked in `assets/game`, the four
+sibling checkouts and XenonRecomp built for this machine.
+
+- `CW_ACCEPT_MS_LICENSE=1` accepts Microsoft's licence for the C++ runtime and the Windows SDK. The build downloads them
+  from Microsoft and never commits them.
+- The compiler is `clang-cl` with `lld-link`, as on Windows, inside a container (`tools/release/windows-cross/`). Every
+  download is pinned by its checksum.
+- What is built once stays in the Docker volume `cw-wincross`. `docker volume rm cw-wincross` starts again.
+- `thirdparty/wincross/progress.html` shows the progress in a browser.
+- The checks run under Wine: the exe starts and finds all its code, and ffmpeg decodes the game's music like a Linux
+  build of it does. `CW_WINE=0` skips them. Wine is not Windows, so play the zip on a PC before publishing it.
+- `probe` instead of a release builds two small test programs, to check the toolchain on a Windows PC.
+
+[Case Zero's plan](https://github.com/pmarcus93/CaseZeroRecompForward/blob/master/docs/windows-cross-build-plan.md) has
+the reasons and the traps.
+
+### Every version from one Mac
+
+```
+CW_ACCEPT_MS_LICENSE=1 tools/release_build_all.sh   # add --untagged for a trial
+```
+
+It builds Linux, the Steam Deck, macOS and Windows in that order, stops at the first failure, and puts the five files and
+their checksums in `dist-release/`, where `tools/release_publish.sh` takes them. `--skip macos|linux|windows` leaves one
+out. `CW_JOBS=8` limits the macOS part, which otherwise uses every core; the containers use eight.
+
+## On a Windows PC
+
+**Not yet run for this version.** The commands are Case Zero's, with Case West's names.
 [Case Zero's guide](https://github.com/pmarcus93/CaseZeroRecompForward/blob/master/docs/windows-build-setup.md)
 has the reasons and the traps.
 
-## What the PC needs
+### What the PC needs
 
 - Visual Studio 2022 Build Tools with the C++ workload and a Windows 11 SDK, LLVM (`clang-cl`), CMake, Ninja, Python 3
   and Git. MSYS2 for ffmpeg.
@@ -26,7 +61,7 @@ set PATH=C:\Program Files\LLVM\bin;%PATH%
 - ffmpeg from `tools/build_ffmpeg_lgpl.sh`, whose header has the Windows command. The packager refuses any other build.
 - The game, unpacked in `assets\game` (CLAUDE.md, Commands).
 
-## Build
+### Build
 
 ```powershell
 cd C:\cw\CaseWestRecompForward
