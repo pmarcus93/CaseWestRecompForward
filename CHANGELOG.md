@@ -8,6 +8,8 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - A frame cap now keeps exact step with the screen. It was a tiny bit fast, so the delay grew slowly and
   then dropped back, about every two minutes at 72 fps on a 144 Hz screen. On Mac the cap also follows the
   screen's real refresh rate, which is never quite the one the system reports.
+- On Mac, with a frame cap on, the game prepares two frames ahead instead of three, so it reacts sooner. A
+  Mac that cannot hold its cap may run slightly slower.
 - On Mac, MetalFX upscaling is off by default again. On a 5K screen with an M4 Pro it takes about 3 ms of
   every frame, enough to make a crowd uneven at 72 fps and 2560x1440. If your settings were already saved,
   yours stays as it is: turn it off if crowds stutter, or keep it and choose a lower resolution.

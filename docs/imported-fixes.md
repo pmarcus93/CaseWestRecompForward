@@ -3773,3 +3773,16 @@ Windows zip, cross-built on a Mac, starts under Wine with a software graphics dr
 it stayed within 0.2 ms for two minutes.
 
 **Owed:** a 75 Hz screen, and a run on a real Windows or Linux PC. The Linux container and Windows cross builds pass `refresh_caps_test`.
+
+## §72: Two frames in flight under a frame cap on macOS (Case Zero #74: `9502879`), 2026-12-30
+
+The third frame buys throughput, which a cap leaves unused, and in a crowd it is one more frame waiting for the GPU. macOS
+now uses two while a cap from the settings is on and three without one, and follows the cap during the run. A count given
+in `CW_VK_FRAMES_IN_FLIGHT` or on the live panel stays as given.
+
+| 72 fps, 2560x1440, play, M4 Pro | three | two |
+|---|---|---|
+| press to display, median of 400 | 84.8 ms | 52.4 ms |
+| present to display in busy scenes, medians of 10 s | 23 to 44 ms | 25 to 32 ms |
+
+One session each, and not the same scenes. Without a window, no difference in late frames was found.
