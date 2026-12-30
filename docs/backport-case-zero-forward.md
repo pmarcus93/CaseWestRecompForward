@@ -291,6 +291,7 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 |---|---|
 | **1.5.0-alpha.1** | Epics 1 and 2, 3.1, 4, 5.1, 6, 7, 8 and 9 |
 | **Later alphas** | 3.2 and 3.3, MetalFX (5.2), RecompLauncher support (9.6), the v1.6.0 items added 2026-12-28, fixes from player reports |
+| **1.6.1** | A pre-release, 2026-12-30, numbered after Case Zero's 1.6.1: what was done of the "later alphas" row, and the first Windows zip. Not in it: RecompLauncher support (9.6) |
 | **1.5.0** | Windows and Linux confirmed by players, and no serious bug open |
 
 ## Order

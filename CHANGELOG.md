@@ -5,11 +5,25 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-30
+
+A pre-release for Windows, macOS, Linux and the Steam Deck. It is this project's first Windows version. Nobody has
+played the Windows version yet, and the Linux and Steam Deck versions are still untested too. The number follows Case
+Zero Recomp Forward 1.6.1.
+
+- With a frame cap on, the game reads the controller, mouse and keyboard later in each frame, so it should react sooner.
+  The gain has not been measured in this game.
+- Moving a stick takes effect on the frame that reads it, instead of waiting for the game's next controller poll.
+- New setting: quick camera, off by default. The original camera follows the stick more slowly at lower frame rates.
+  With this on, below 60 fps it follows as quickly as at 60.
 - Zombie detail now starts at 1.0, the original game's level, on every system. It was 2.0 except on
   the Steam Deck. If the game has already saved your settings, yours stays as it is.
 - On Mac, the performance panel (F6) now shows when each frame really reached the screen. Before, it
   could miss a dropped frame. A new line says whether late frames were the game, the graphics chip or
   the screen.
+- The performance panel (F6) has a new look.
+- New setting on Mac: Metal overlay, off by default. It shows Apple's own performance graph while you play, without
+  restarting the game.
 - On Mac, a new setting, MetalFX Upscaling, makes the picture sharper when the window is larger than the
   resolution you picked. It is on at first, and you can turn it off at any time under Display, without a restart. While
   it is on, picking a resolution no longer changes the size of the window.
@@ -21,7 +35,9 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - On ultrawide screens, the face of Chuck's watch is no longer squeezed.
 - On 16:10 screens, such as the Steam Deck's, the world and the face of Chuck's watch now have the right shape. The world was
   too tall. Cutscenes show a little more above and below.
-- On Windows, the game's program file now has an icon, a name and a version number.
+- On Windows, the game's program file now has an icon, a name and a version number, and the download includes
+  `msvcp140_2.dll`, a Visual C++ runtime file the program needs.
+- The translated game code does less work each time one part of it calls another. The effect on speed has not been measured.
 - Fixed: some objects flickered, such as the binder boxes on the top shelf of the first maintenance room. The
   game drew the inside of an object over its outside.
 - Fixed: a rare memory error that could crash the game while the menu loads, and could stop it from starting again
