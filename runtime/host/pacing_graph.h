@@ -13,6 +13,7 @@
 // GPU does, so there the samples are Metal's own display times (host/shown_frames.h).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
