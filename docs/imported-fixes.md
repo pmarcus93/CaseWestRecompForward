@@ -3399,7 +3399,7 @@ Properties > Details shows `1.5.0-alpha.1`. No claim that antivirus results chan
 |---|---|
 | **From** | Case Zero at v1.6.0 (`56cb188`): `9f2ef45`, `c54b43b`, `684f1ea`, `1410da0`, `a874a26`, `ec90ee7`, `e4a5993`, `6d72600`, `d1a65b8`, `6b1037a`, `dff01ad`, `f07e7e0`, `79af6ca`, `8b331f4`, `f4d5783`. Its record is in its `docs/macos-build-setup.md`, which does not exist here |
 | **Change** | A window larger than the internal resolution is filled by Apple's spatial scaler, not the bilinear blit. The frame is submitted in two parts around a Metal command buffer, in the order that a shared timeline gives. Panels are drawn after it, at the window's resolution |
-| **Setting** | METALFX UPSCALING, OFF or ON, last on the Display tab; `metalfx` in `cw_settings.txt`. On for a new setup on a Mac. A saved value wins, and Case Zero's removed presets (2 to 4) load as ON |
+| **Setting** | METALFX UPSCALING, OFF or ON, last on the Display tab; `metalfx` in `cw_settings.txt`. Off for a new setup since 2026-12-30; it was on in v1.6.1. A saved value wins, and Case Zero's removed presets (2 to 4) load as ON |
 | **Files** | `runtime/gpu/metalfx_upscaler.{h,mm}` (the only code that talks to Metal), `runtime/gpu/vk_renderer.cpp`, `runtime/host/{settings,settings_menu,ui_strings,window}.cpp`, `runtime/gpu/vk_bringup.h` |
 | **Controls** | `CW_VK_METALFX=0` and `=1` override the row and lock it. With `=0` nothing of it is set up, so the row is locked in the launcher and absent in the game |
 

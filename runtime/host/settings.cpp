@@ -59,13 +59,10 @@ struct State
     // per-cascade shadow depth bias; 100 is the title's own. 25 everywhere, the Deck
     // included: it changes one multiply per constant copy and costs nothing.
     int shadowBiasX100 = 25;
-    // METALFX: 0 off, 1 on. On for the Mac as in Case Zero v1.6.0; it does nothing while the
-    // window is no larger than the resolution. No other platform has the row.
-#if defined(__APPLE__)
-    int metalfx = 1;
-#else
+    // METALFX: 0 off, 1 on. No platform but the Mac has the row. OFF BY DEFAULT: filling a 5120x2880 screen on
+    // an M4 Pro takes 2.3 to 3 ms of every frame, whatever the resolution, and at 2560x1440 that
+    // is what a crowd at 72 fps has to spare. A saved setting is kept.
     int metalfx = 0;
-#endif
     int mouseSens = 5;          // 1..10, the panel's MOUSE SENS row.
                                 // (mouse_cam retired 2026-09-05: the mouse camera
                                 //  is always on, so there is no longer a toggle to

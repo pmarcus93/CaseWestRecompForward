@@ -295,13 +295,9 @@ static void Values()
 
     // MetalFX: a row on a Mac only, in game only when the renderer can do it.
     Load("");
-#if defined(__APPLE__)
-    const bool fresh = true;
-#else
     const bool fresh = false;
-#endif
     Check(Settings_Defaults().metalfx == int(fresh) && Settings_MetalFx() == fresh,
-          "MetalFX starts on on a Mac and off elsewhere");
+          "MetalFX starts off");
     for (const bool inGame : { false, true })
     {
         const Machine without = Screen(2560, 1440, inGame);
@@ -317,7 +313,7 @@ static void Values()
     Check(Saved("metalfx=0") && Value(Row::MetalFx, m) == "OFF" && !Settings_MetalFx(),
           "MetalFX has no value but OFF and ON");
     Press(kY, m, c);
-    Check(Settings_MetalFx() == fresh, "reset gives MetalFX this platform's default");
+    Check(Settings_MetalFx() == fresh, "reset turns MetalFX off");
     Settings_SetMetalFxMode(0);
     for (const char* held : { "0", "1" })
     {

@@ -5,6 +5,10 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [Unreleased]
 
+- On Mac, MetalFX upscaling is off by default again. On a 5K screen with an M4 Pro it takes about 3 ms of
+  every frame, enough to make a crowd uneven at 72 fps and 2560x1440. If your settings were already saved,
+  yours stays as it is: turn it off if crowds stutter, or keep it and choose a lower resolution.
+
 ## [1.6.1] - 2026-12-30
 
 A pre-release for Windows, macOS, Linux and the Steam Deck. It is this project's first Windows version. Nobody has
