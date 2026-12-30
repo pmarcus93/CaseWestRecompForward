@@ -3718,3 +3718,6 @@ Windows and Linux builds. The polygon offset is still applied without reading it
 **Checked:** the code of all 230 objects is the same with neither, the header, the cache and the cache of another worktree. The desktop
 and Steam Deck configurations build, and `--smoke` and `settings_menu_test` pass in both. A `CW_DEBUG_TUS` file compiles with the
 header on. Configured with the Linux container's launcher, all 384 compile commands match the ones before, but for the version string.
+The Linux and Steam Deck release builds pass their identity check, and the macOS one passes `--smoke` on the packaged app.
+
+**Owed:** a native Windows build, and a person playing a build made from the cache.
