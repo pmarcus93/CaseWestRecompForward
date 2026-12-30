@@ -31,7 +31,7 @@ project(CaseWestRuntime C CXX)
 
 # COMPILER CACHE: ccache, when it is installed (-DCW_COMPILER_CACHE=OFF turns it off). A file
 # whose compiler, flags and source have not changed is copied from the cache, not compiled:
-# the recompiled image goes from 81 s to 1 s, in a new build directory too (docs/build-speed.md).
+# the recompiled image goes from 37 s to 1 s, in a new build directory too (docs/build-speed.md).
 # NOHASHDIR is what makes a second directory hit: -g would otherwise put the directory in the
 # key. It changes a path in the debug info, not the code. A launcher that is already chosen
 # wins (the Linux release container sets its own). Not on Windows, where it is untested.
@@ -43,6 +43,7 @@ if(CW_COMPILER_CACHE AND NOT MSVC)
             if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
                 set(CMAKE_${lang}_COMPILER_LAUNCHER
                     "${CMAKE_COMMAND};-E;env;CCACHE_NOHASHDIR=1;${CW_CCACHE_PROGRAM}")
+                set(CW_OWN_LAUNCHER_${lang} ON)
             endif()
         endforeach()
     else()
@@ -294,8 +295,19 @@ if(CW_PPC_O3)
     message(STATUS "CW_PPC_O3: recompiled image at -O3")
 endif()
 
+# The cache across git worktrees: BASEDIR makes ccache treat paths inside this checkout as
+# relative, so another worktree with the same ppc/ takes the image from the cache, if its build
+# directory is in the same place (runtime/build in both). For the image only: the debug info of
+# a cached file names the worktree that compiled it, and for the runtime's own sources a
+# debugger would then open the wrong copy.
+if(CW_OWN_LAUNCHER_CXX)
+    get_filename_component(CW_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+    set_target_properties(ppc_image PROPERTIES CXX_COMPILER_LAUNCHER
+        "${CMAKE_COMMAND};-E;env;CCACHE_NOHASHDIR=1;CCACHE_BASEDIR=${CW_REPO_ROOT};${CW_CCACHE_PROGRAM}")
+endif()
+
 # PRECOMPILED HEADER, for a build WITHOUT a compiler cache: every recompiled file includes
-# ppc_recomp_shared.h (1.8 MB), and reading it once takes the image from 81 s to 66 s with the
+# ppc_recomp_shared.h (1.8 MB), and reading it once takes the image from 37 s to 32 s with the
 # same code. Never together with the cache: ccache refuses a file that uses a precompiled
 # header, and when told to accept it, it misses in every new build directory. The condition
 # is here and not in the option's default because a build directory remembers the option.
