@@ -2,8 +2,8 @@
 
 This project continues
 [wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp),
-which ended at v1.1.2. The number starts at 1.5.0 to follow Case Zero Recomp Forward. An
-`alpha` version is for testing and may have bugs that v1.1.2 does not.
+which ended at v1.1.2. The number starts at 1.5.0 to follow Case Zero Recomp Forward. A
+pre-release, such as 1.6.1, is for testing and may have bugs that v1.1.2 does not.
 
 This is a native port of the Xbox 360 XBLA title *Dead Rising 2: Case West*
 (Capcom / Blue Castle Games, 2010), produced by static recompilation. It is not an

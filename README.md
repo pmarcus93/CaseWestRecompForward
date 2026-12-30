@@ -1,8 +1,8 @@
 # Case West Recomp Forward
 
 Play **Dead Rising 2: Case West** (Capcom / Blue Castle Games, 2010), the Xbox 360 exclusive
-epilogue to Dead Rising 2, as a native program on Apple Silicon Macs, Linux and the Steam
-Deck. Chuck Greene and Frank West break into the Phenotrans facility.
+epilogue to Dead Rising 2, as a native program on Windows, Apple Silicon Macs, Linux and the
+Steam Deck. Chuck Greene and Frank West break into the Phenotrans facility.
 
 This is not an emulator: the game's code was translated ahead of time with
 [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) and
@@ -12,11 +12,10 @@ with a Vulkan renderer.
 **No game data is included**: you need your own copy. This project is not affiliated with, or
 endorsed by, Capcom or Microsoft.
 
-**This is an alpha: a test version, for Mac, Linux and the Steam Deck.** Nobody has
+**Version 1.6.1 is a pre-release: a test version, for Windows, Mac, Linux and the Steam Deck.** Nobody has
 played it from start to finish yet, and it may have bugs that the original v1.1.2 does not, so
-[keep a copy of your saves](#saves-and-settings). Windows follows in a
-later version. Until then, use the
-[original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases) there.
+[keep a copy of your saves](#saves-and-settings). If it does not work for you, use the
+[original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases).
 
 ## Features
 
@@ -92,6 +91,7 @@ Get the file for your system from the [Releases](../../releases) page and unpack
 
 | system | file |
 |---|---|
+| Windows 10 or later, 64-bit, **untested** | `CaseWestRecompForward-windows-x86_64.zip` |
 | Mac, M1 or newer, macOS 15 or later | `CaseWestRecompForward-macos-arm64.zip` |
 | Linux, x86-64 (Ubuntu 22.04 or newer, or equivalent), **untested** | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
 | Steam Deck, **untested** | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
@@ -109,6 +109,9 @@ cannot see the picture, hear the sound or use a controller. If it does not work 
 2. Drag the unpacked `CaseWestRecompForward` folder onto the Terminal window and press Enter.
    It prints nothing when it works.
 3. Open `CaseWestRecompForward.app`. Always keep it in the same folder as `assets`.
+
+**Windows:** open `cw_runtime.exe`. If Windows says it protected your PC, choose **More info**,
+then **Run anyway**.
 
 **Linux:** allow the AppImage to run (`chmod +x` on the file), then open it. From the `.tar.zst`,
 open `cw_runtime`.
@@ -128,6 +131,7 @@ the window can stay black for a minute or more.
 
 They live outside the game folder, so you can delete or replace it freely:
 
+- Windows: `Saved Games\Dead Rising 2 Case West\`, next to your Documents folder
 - Mac: `~/Library/Application Support/Dead Rising 2 Case West/`
 - Linux and Steam Deck: `~/.local/share/Dead Rising 2 Case West/`
 
