@@ -3702,3 +3702,19 @@ Windows and Linux builds. The polygon offset is still applied without reading it
 | ffmpeg for Windows | 256 packets of the game's music, none refused, largest difference from the Linux build 1.5e-08 |
 
 **Owed:** the zip on a real Windows PC, `CW_WINE=0`, podman, a Linux host, the download from an empty volume, and a person playing each file.
+
+## §69: A compiler cache for everyday builds (Case Zero #93 `829ca97`), 2026-12-30
+
+`docs/build-speed.md` has the use and the numbers.
+
+| | |
+|---|---|
+| **Change** | CMake compiles through `ccache` when it is installed, and uses a precompiled header for the image when it is not. `CW_DECK_DEFAULTS` is set only on `settings.cpp`, the one file that reads it |
+| **Files** | `runtime/CMakeLists.txt`, `tools/release_text_identity.sh` (a comment) |
+| **Controls** | `-DCW_COMPILER_CACHE=OFF`, `-DCW_PPC_PCH=OFF` |
+| **Different here** | The image is shared between git worktrees (`CCACHE_BASEDIR`, on the image only). Case Zero did not measure worktrees; without this they got 0 of 230 from the cache |
+| **Corrected** | A comment said that `-g` never changes the code. It can. The release identity check is still right, because both of its builds keep `-g` |
+
+**Checked:** the code of all 230 objects is the same with neither, the header, the cache and the cache of another worktree. The desktop
+and Steam Deck configurations build, and `--smoke` and `settings_menu_test` pass in both. A `CW_DEBUG_TUS` file compiles with the
+header on. Configured with the Linux container's launcher, all 384 compile commands match the ones before, but for the version string.

@@ -181,6 +181,7 @@ cmake --build runtime/build
 ./runtime/build/cw_runtime --smoke
 ```
 
+- [Faster builds](docs/build-speed.md): install `ccache`, and unchanged code is not compiled again.
 - [Windows](docs/windows-build.md): the build, on a Mac, Linux or Windows, and one command that builds
   every version on a Mac. Nobody has played the Windows version yet.
 - [docs/backport-case-zero-forward.md](docs/backport-case-zero-forward.md): what is planned for this
