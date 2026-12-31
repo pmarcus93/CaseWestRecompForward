@@ -24,6 +24,9 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
   Deck. This has not been tried in RecompLauncher itself yet.
 - Started from RecompLauncher, the game reports its achievements to it as you earn them. Of the 12, Double the Fun
   needs online co-op, which this version does not have. Nothing changes if you do not use RecompLauncher.
+- Fixed on Mac: X (Square) on a controller could do nothing after a click on PLAY in the launcher, or after a
+  click back into the game from another app. The game still counted that mouse click as held, and the left
+  mouse button is X. It lasted until the next click.
 - New icon on Windows, Mac and Linux: two people on a cliff at dusk. The Mac app has it from the first start,
   instead of taking the picture of the installed game.
 
