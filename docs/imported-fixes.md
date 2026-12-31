@@ -3158,6 +3158,8 @@ The report now skips addresses that cannot be read, and the cache is saved befor
 
 ## §55: The Mac app takes the game's icon (found here), 2026-12-27
 
+**Replaced by §75 on 2026-12-31:** the app ships with an icon of its own.
+
 The app ships with no picture, because the game's tile is Capcom's. The Dock already showed the player's own copy of it
 while the game ran. Finder kept the generic icon, and so did the launcher until its next start.
 
@@ -3831,3 +3833,16 @@ its settings, start it and be told which achievements were earned. `docs/recompl
 
 **Owed:** a run in RecompLauncher itself, an achievement earned in play, the packaged downloads, and Windows, Linux and the
 Steam Deck. It installs only full releases, and 1.6.1 is a pre-release.
+
+## §75: An icon of our own on every system (after Case Zero #108), 2026-12-31
+
+The icon was a plain tile with "CW" on Windows and Linux. On a Mac it was the picture of the installed game,
+stored in the app at run time (§55). Case Zero had done the same and removed it (its #15): after an update the Dock kept a
+blank tile, and the strict signature check refused the app.
+
+Now all three show one drawing, `tools/release/icon/cw_runtime.svg`: two people on a cliff at dusk, after the mood of the
+title screen, with the letters of Case Zero's icon. It is our own art. `make_icons.sh` draws the `.png`, `.ico` and `.icns`,
+which are committed, and replaces `make_icon.py`. The Mac app carries its icon in `Contents/Resources`, and
+`runtime/host/app_icon*` is gone. While the game runs, its window and the Dock still show the game's own picture.
+
+**Owed:** the Dock after an update, Explorer on Windows, and a Linux desktop.

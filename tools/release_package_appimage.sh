@@ -20,7 +20,7 @@
 #                             exists), then execs usr/cw_runtime with the player's args
 #   cw_runtime.desktop, cw_runtime.png, .DirIcon
 #                             what desktop integration tools read; the icon is OUR art
-#                             (tools/release/make_icon.py) — no Capcom byte ships
+#                             (tools/release/icon/make_icons.sh) — no Capcom byte ships
 #   usr/                      the staged bundle minus assets/: cw_runtime, lib/ (SDL2,
 #                             ffmpeg, libstdc++, libdxcompiler.so), prewarm.keys,
 #                             vs_recipes.bin, kbm_chips/, pad_chips/, cw_defaults.env, README,
@@ -144,7 +144,7 @@ Icon=cw_runtime
 Terminal=false
 Categories=Game;
 DESK
-[ -f "$ROOT/tools/release/icon/cw_runtime.png" ] || fail "no tools/release/icon/cw_runtime.png (python3 tools/release/make_icon.py)"
+[ -f "$ROOT/tools/release/icon/cw_runtime.png" ] || fail "no tools/release/icon/cw_runtime.png (tools/release/icon/make_icons.sh)"
 cp "$ROOT/tools/release/icon/cw_runtime.png" "$APPDIR/cw_runtime.png"
 ln -sf cw_runtime.png "$APPDIR/.DirIcon"
 

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Case West Recomp Forward: two people on a cliff at dusk. Our own drawing, in the style of Case Zero's
+       icon; no picture of the game is in it. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#07030d"/>
+      <stop offset="0.24" stop-color="#1b0a28"/>
+      <stop offset="0.5" stop-color="#48204f"/>
+      <stop offset="0.72" stop-color="#8d4a83"/>
+      <stop offset="0.88" stop-color="#d283a4"/>
+      <stop offset="1" stop-color="#ffcf9c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe0a8" stop-opacity="0.85"/>
+      <stop offset="0.35" stop-color="#ffa58e" stop-opacity="0.42"/>
+      <stop offset="0.7" stop-color="#b45a96" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#48204f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ridgeFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8f4f7c"/><stop offset="1" stop-color="#b56f8c"/>
+    </linearGradient>
+    <linearGradient id="ridgeMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a2b58"/><stop offset="1" stop-color="#7c4266"/>
+    </linearGradient>
+    <linearGradient id="ridgeNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c1231"/><stop offset="1" stop-color="#3f1c3e"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34162f"/><stop offset="0.35" stop-color="#170a1a"/><stop offset="1" stop-color="#06020a"/>
+    </linearGradient>
+    <linearGradient id="cliff" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a0a18"/><stop offset="0.3" stop-color="#0b040e"/><stop offset="1" stop-color="#040107"/>
+    </linearGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.72">
+      <stop offset="0.5" stop-color="#030107" stop-opacity="0"/>
+      <stop offset="0.82" stop-color="#030107" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#030107" stop-opacity="0.8"/>
+    </radialGradient>
+
+    <!-- C is Case Zero's glyph; W has its height and stroke -->
+    <path id="glyphC" d="M 360 0 L 180 0 C 80.6 0 0 111.9 0 250 C 0 388.1 80.6 500 180 500 L 360 500 L 360 404 L 180 404 C 133.6 404 96 335.0 96 250 C 96 165.0 133.6 96 180 96 L 360 96 Z"/>
+    <path id="glyphW" d="M 410 0 L 509 0 L 566 330 L 636 60 L 724 60 L 794 330 L 851 0 L 950 0 L 850 500 L 752 500 L 680 222 L 608 500 L 510 500 Z"/>
+
+    <filter id="blurWide" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+    <filter id="blurMed" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" stitchTiles="stitch" result="n"/>
+      <feColorMatrix in="n" type="saturate" values="0"/>
+    </filter>
+  </defs>
+
+  <!-- SOLID, under everything: where the picture is even slightly see-through, macOS takes the icon for
+       another shape and puts it on a black tile -->
+  <rect width="1024" height="1024" fill="#7c4266"/>
+
+  <!-- SKY -->
+  <rect width="1024" height="720" fill="url(#sky)"/>
+  <ellipse cx="720" cy="690" rx="520" ry="300" fill="url(#glow)"/>
+  <g filter="url(#blurMed)">
+    <path d="M -40 470 C 160 430 380 452 600 440 C 780 430 920 408 1070 420 L 1070 446 C 900 446 760 470 580 474 C 380 480 160 476 -40 508 Z" fill="#6e2f6b" opacity="0.6"/>
+    <path d="M 340 548 C 520 524 720 536 1070 500 L 1070 524 C 860 548 640 566 340 566 Z" fill="#ffb59a" opacity="0.42"/>
+    <path d="M -40 596 C 120 580 260 588 420 578 C 300 606 120 612 -40 622 Z" fill="#e58aa8" opacity="0.45"/>
+    <path d="M 560 604 C 720 588 880 596 1070 574 L 1070 588 C 900 612 720 616 560 616 Z" fill="#ffd9a8" opacity="0.5"/>
+    <path d="M -40 90 C 220 60 420 120 640 84 C 820 56 940 80 1070 60 L 1070 120 C 900 130 700 140 520 150 C 300 160 120 130 -40 150 Z" fill="#2a1038" opacity="0.7"/>
+  </g>
+
+  <!-- MOUNTAINS -->
+  <path d="M 380 730 L 440 668 L 488 650 L 530 662 L 580 622 L 622 606 L 664 620 L 716 590 L 762 580 L 806 604 L 850 632 L 892 604 L 936 586 L 984 604 L 1034 592 L 1034 730 Z" fill="url(#ridgeFar)" opacity="0.8"/>
+  <path d="M 420 750 L 500 712 L 556 700 L 610 668 L 652 650 L 700 672 L 748 646 L 800 668 L 852 688 L 900 662 L 960 640 L 1034 650 L 1034 760 L 420 760 Z" fill="url(#ridgeMid)" opacity="0.92"/>
+  <path d="M 780 780 L 850 734 L 892 700 L 916 712 L 962 672 L 1000 640 L 1034 612 L 1034 790 Z" fill="url(#ridgeNear)"/>
+
+  <path d="M -10 716 L 70 700 L 150 712 L 236 694 L 330 710 L 420 700 L 520 728 L 640 764 L -10 770 Z" fill="url(#ridgeMid)"/>
+
+  <!-- GROUND -->
+  <rect y="760" width="1024" height="264" fill="url(#ground)"/>
+
+  <!-- the valley: low hills, each darker than the one behind -->
+  <path d="M 400 790 C 520 764 640 782 740 768 C 850 752 940 770 1034 756 L 1034 850 L 400 850 Z" fill="#4a2244"/>
+  <path d="M 400 790 C 520 764 640 782 740 768 C 850 752 940 770 1034 756" fill="none" stroke="#f0a0a8" stroke-width="2.4" opacity="0.4"/>
+  <path d="M 400 850 C 540 812 660 836 790 816 C 890 802 960 818 1034 806 L 1034 1034 L 400 1034 Z" fill="#2a1029"/>
+  <path d="M 400 920 C 560 872 700 900 830 876 C 920 862 980 874 1034 864 L 1034 1034 L 400 1034 Z" fill="#160817"/>
+
+  <g transform="translate(0 58)">
+  <!-- CLIFF -->
+  <path d="M -10 700 L 60 690 L 150 698 L 250 692 L 360 696 L 452 700 L 486 712 L 480 772 L 456 796 L 462 852 L 430 900 L 424 960 L 396 1034 L -10 1034 Z" fill="url(#cliff)"/>
+  <path d="M -10 700 L 60 690 L 150 698 L 250 692 L 360 696 L 452 700 L 486 712 L 480 772 L 456 796 L 462 852 L 430 900" fill="none" stroke="#e98aa4" stroke-width="3" opacity="0.5" stroke-linejoin="round"/>
+  <g fill="#0b040e">
+    <path d="M 392 704 L 382 672 L 398 694 L 400 660 L 408 692 L 422 662 L 418 694 L 440 674 L 428 700 L 452 690 L 436 706 Z"/>
+    <path d="M 20 700 L 10 674 L 24 690 L 30 664 L 36 690 L 50 672 L 44 698 Z"/>
+    <path d="M 226 698 L 220 682 L 230 692 L 234 676 L 240 692 L 250 682 L 246 698 Z"/>
+  </g>
+
+  <!-- TWO PEOPLE LOOKING OUT -->
+  <g fill="#0a030d">
+    <g id="stand" transform="translate(318 700) scale(0.98)">
+      <path d="M -15 -282 C -15 -304 15 -304 15 -282 C 15 -268 11 -260 10 -256 L -10 -256 C -11 -260 -15 -268 -15 -282 Z"/>
+      <path d="M -10 -260 L -12 -250 C -30 -246 -44 -240 -47 -228 C -52 -200 -59 -175 -58 -150 L -55 -126 C -53 -116 -43 -116 -42 -126 L -41 -150 C -39 -172 -35 -188 -32 -202 L -31 -142 L -34 -88 L -42 -10 L -50 0 L -18 0 L -15 -62 L 0 -116 L 16 -62 L 22 0 L 52 0 L 43 -10 L 35 -88 L 31 -142 L 32 -202 C 35 -188 39 -172 41 -150 L 42 -126 C 43 -116 53 -116 55 -126 L 58 -150 C 59 -175 52 -200 47 -228 C 44 -240 30 -246 12 -250 L 10 -260 Z"/>
+    </g>
+    <g id="kneel" transform="translate(148 700) scale(0.98)">
+      <path d="M 14 -186 C 14 -208 46 -208 46 -184 C 46 -170 40 -162 36 -158 L 18 -160 C 15 -168 14 -176 14 -186 Z"/>
+      <path fill-rule="evenodd" d="M 20 -170 L 16 -160 C -6 -160 -26 -150 -36 -128 C -46 -104 -52 -78 -52 -56 L -44 -46 L -46 -18 L -78 -14 C -90 -10 -90 2 -80 2 L -18 2 L -14 -40 L 14 -46 L 22 -50 L 20 2 L 64 2 L 52 -10 L 58 -66 C 60 -78 54 -86 46 -88 L 62 -100 C 68 -106 68 -114 65 -122 C 60 -140 52 -154 38 -160 L 36 -168 Z M 30 -122 L 40 -104 L 24 -92 C 18 -98 22 -112 30 -122 Z"/>
+    </g>
+  </g>
+  <!-- light from the horizon on their right side -->
+  <g fill="none" stroke="#ff9fae" stroke-width="3.4" stroke-linecap="round" opacity="0.75">
+    <path transform="translate(318 700) scale(0.98)" d="M 14 -290 C 16 -276 11 -264 11 -254 C 30 -247 43 -240 46 -228 C 51 -200 57 -176 57 -150 L 54 -128 M 32 -140 L 35 -88 L 43 -12"/>
+    <path transform="translate(148 700) scale(0.98)" d="M 45 -192 C 47 -176 40 -166 38 -161 C 52 -154 60 -140 64 -122 C 67 -112 67 -106 61 -100 L 48 -89 M 58 -66 L 52 -12"/>
+  </g>
+  </g>
+
+  <!-- CW -->
+  <g transform="translate(512 246) scale(0.57) translate(-475 -250)" opacity="0.82">
+    <g filter="url(#blurWide)" opacity="0.85" fill="#ff520f" stroke="#ff520f" stroke-width="18" stroke-linejoin="round"><use xlink:href="#glyphC"/><use xlink:href="#glyphW"/></g>
+    <g filter="url(#blurMed)" opacity="0.9" fill="#ff9a24" stroke="#ff9a24" stroke-width="8" stroke-linejoin="round"><use xlink:href="#glyphC"/><use xlink:href="#glyphW"/></g>
+    <g fill="#ffc247"><use xlink:href="#glyphC"/><use xlink:href="#glyphW"/></g>
+  </g>
+
+  <!-- FINISH -->
+  <rect width="1024" height="1024" fill="url(#vignette)"/>
+  <rect width="1024" height="1024" filter="url(#grain)" opacity="0.065"/>
+</svg>

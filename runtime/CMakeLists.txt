@@ -736,7 +736,7 @@ endif()
 # The open-file window on macOS. Objective-C++ because AppKit has no C API.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm host/app_icon_mac.mm host/metal_hud_mac.mm)
+    target_sources(cw_runtime PRIVATE host/file_picker_mac.mm host/metal_hud_mac.mm)
     target_link_libraries(cw_runtime PRIVATE "-framework AppKit" "-framework QuartzCore")
 endif()
 
