@@ -263,6 +263,8 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
   and start, saves under its folder, settings list, system requirements); a new setup starts
   fullscreen at 1080p 60 fps, or 1280x800 on a Steam Deck. Was in the "later alphas" row already;
   now itemised with v1.5.1's metadata.
+  Imported 2026-12-30 with the achievement reporting of #107, `imported-fixes.md` §74. Not yet run in
+  RecompLauncher itself.
 
 ## Left out, and why
 
