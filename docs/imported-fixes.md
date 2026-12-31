@@ -3860,3 +3860,25 @@ Those runs need 1,148 keys. The old list held 520, the new one holds all of them
 
 **Owed:** the first start on a slow PC, which now has over twice the background work. The story cases were mostly seen in
 cutscenes, and one stopped at a save message, so later play may still find some.
+
+## §78: An option to compile the game code for newer x86 processors (Case Zero branch `perf/ppc-x86-64-v3`, `d87328a`), 2026-12-31
+
+`-DCW_PPC_X64_V3=ON` compiles the recompiled code with `-march=x86-64-v3` instead of `-msse4.1 -mavx`. **Off by default, and
+no frame time has been measured in either game.** For Windows, Linux and the Steam Deck; arm64 already has a fused multiply-add.
+
+Without FMA every guest `vmaddfp` widens to double and back to round once (XenonRecomp patch 0017). With it, it is one
+instruction, and MOVBE does the guest's byte-swapped loads and stores in one too.
+
+- `-ffp-contract=off` goes with it. Clang fuses `a * b + c` by default where the target has FMA, which would also change the
+  title's scalar arithmetic. `clang-cl` ignores that spelling with a warning and needs `/clang:-ffp-contract=off`.
+- Intel before Haswell (2013) and AMD before Excavator (2015) cannot run such a build. `cpu/cpu_features.cpp` asks before any
+  recompiled code runs and says what is missing. `CW_CPU_PRETEND_OLD=1` shows that message on a newer processor.
+- The log says which build it is: `[cpu] game code compiled for x86-64-v3`.
+
+**Measured in Case Zero** (Intel N150, Linux): the multiply-add itself 2.23 to 0.27 ns; 5 to 8% fewer instructions in three
+recompiled files. Both forms equal the C library's `fmaf` in 40 million cases (`tools/vmaddfp_test.cpp`; denormals and NaNs
+not covered). A headless run to a crowd and a short session ended normally.
+
+**Owed here:** a build with this game's code, `--smoke`, a play session, and the crowd with and without the option, alternated,
+three runs a side, on a Windows laptop in both power modes. Prediction: the Main Thread's busy time falls by at least 3%. Drop
+the option if it is under 1%. If it wins, decide whether to leave the older processors out or ship a second download.
