@@ -3846,3 +3846,17 @@ which are committed, and replaces `make_icon.py`. The Mac app carries its icon i
 `runtime/host/app_icon*` is gone. While the game runs, its window and the Dock still show the game's own picture.
 
 **Owed:** the Dock after an update, Explorer on Windows, and a Linux desktop.
+
+## §76: The pre-warm list, made again for the culled pipelines (as Case Zero #109), 2026-12-31
+
+`prewarm.keys` names the pipelines the game builds in the background at start. Ours was made before culling (`6e9f816`), so
+many of the pipelines the game now asks for were not in it. It goes from 898 to 2,046 keys: the old ones, 991 from a
+player's saved list, and 157 from unattended play at all 21 DebugJump destinations, two of them also with MSAA.
+It holds shader hashes and render state only.
+
+Those runs need 1,148 keys. The old list held 520, the new one holds all of them. The game loads it and builds all 2,046.
+
+**Append to it, do not sort it.** In Case Zero, with the needed keys moved to the front, twice as many draws were skipped on a cold start.
+
+**Owed:** the first start on a slow PC, which now has over twice the background work. The story cases were mostly seen in
+cutscenes, and one stopped at a save message, so later play may still find some.
