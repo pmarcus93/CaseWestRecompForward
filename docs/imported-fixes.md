@@ -3860,3 +3860,14 @@ Those runs need 1,148 keys. The old list held 520, the new one holds all of them
 
 **Owed:** the first start on a slow PC, which now has over twice the background work. The story cases were mostly seen in
 cutscenes, and one stopped at a save message, so later play may still find some.
+
+## §77: A mouse click no longer keeps X down on Mac (as Case Zero `HeldMouseButtons`), 2026-12-31
+
+On macOS SDL can miss the release of the click on the launcher's PLAY, or of the click that brings the window back.
+The left mouse button is the pad's X, so X stayed down, and every press of it on any controller was lost until the next
+click. In a Case Zero session it lasted 12 s and hid 14 presses. All later ones arrived.
+
+A mouse button now counts only if SDL and macOS both say it is held (`HeldMouseButtons` in `runtime/host/window.cpp`).
+In Case Zero, played with a Switch Pro Controller, a release was missed again and X did not stay down.
+
+**Owed:** the same check in this game. Windows and Linux are unchanged, and the fault has not been seen there.
