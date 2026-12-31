@@ -2,9 +2,10 @@
 // a stand-in for the image, and stand-ins for the title's allocator, queries and lock.
 //
 // Checks: a failed allocation gives one line with the right numbers, at most six for each heap,
-// and moves no register of the title. With CW_HEAP_WATCH=1 it also checks which heaps are logged
+// and moves no register of the title. A streamed texture that found no room is logged too. With CW_HEAP_WATCH=1 it also checks which heaps are logged
 // and when; without it, that nothing is measured. Run it both ways. Exit 1 = a check failed.
 #include "ppc_recomp_shared.h"
+#include "../runtime/cpu/live_values.h"
 
 #include <chrono>
 #include <cstdio>
@@ -16,6 +17,7 @@
 
 PPC_FUNC(sub_82791878);
 PPC_FUNC(sub_8278ED00);
+PPC_FUNC(sub_8276A9F8);
 
 static constexpr uint32_t kImage = 0x82000000, kStack = 0x82900000;
 static constexpr uint32_t kSizes = 0x82A88180, kNames = 0x82A055A0, kLock = 0x82AA1B90;
@@ -23,6 +25,8 @@ static const char* const kLog = "heap_watch_test.log";
 
 static uint32_t g_free[128], g_largest[128];
 static int g_lock = 0, g_unlocked = 0, g_badArguments = 0, g_queries = 0, g_allocations = 0, g_reports = 0;
+static int g_told = 0;             // allocations the live panel's values heard of
+static uint32_t g_made = 1;        // what the title's texture call answers; 0 = no room
 static int g_failed = 0;
 
 static void Check(bool ok, const char* what)
@@ -63,6 +67,20 @@ extern "C" PPC_FUNC(__imp__sub_82791878)
 {
     ++g_allocations;
     g_badArguments += !Untouched(ctx) || ctx.r3.u32 != 64 || ctx.r4.u32 != 2 || ctx.r5.u32 != 1;
+    ctx.r3.u64 = 0x40002000;
+}
+extern "C" PPC_FUNC(__imp__sub_821D58A8)   // the heap for streamed textures
+{
+    g_badArguments += ctx.r3.u32 != 3;
+    ctx.r3.u64 = 7;
+}
+extern "C" PPC_FUNC(__imp__sub_8276A9F8) { ctx.r3.u64 = g_made; }
+
+// Our side: what the live panel is told of each allocation.
+void LiveValues_Allocated(uint32_t block, uint32_t size)
+{
+    ++g_told;
+    g_badArguments += block != 0x40002000 || size != 64;
 }
 
 // ---- The test ----
@@ -160,6 +178,24 @@ int main()
     SetHeap(base, 9, 0, 0, 0, 0);
     Check(g_reports == 23, "the title's own report always runs");
 
+    // A streamed texture. The bytes it needs are read from where r8 points.
+    const auto texture = [&](uint32_t made) {
+        PPCContext ctx = Registers();
+        ctx.r8.u64 = kImage + 0x300;
+        PPC_STORE_U32(kImage + 0x300, 70000);
+        g_made = made;
+        ++g_lock;   // its one query is a single call, which in the title takes the lock itself
+        sub_8276A9F8(ctx, base);
+        --g_lock;
+    };
+    texture(1);
+    Check(NewLines().empty(), "a texture that was made is not logged");
+    texture(0);
+    lines = NewLines();
+    Check(lines.size() == 1 && Has(lines[0], "a texture was left out: heap 7 \"Second heap\" has no "
+                                             "piece of 70000 bytes (largest free 40000)"),
+          "a texture that found no room is logged with its numbers");
+
     // The watch.
     const int queries = g_queries;
     const auto second1 = std::chrono::milliseconds(1050);
@@ -200,6 +236,7 @@ int main()
                   && Has(lines[0], "(first)"), "another heap under a used number starts again");
     }
     Check(g_lock == 0 && g_unlocked == 0, "the numbers are read under the lock, and it is released");
+    Check(g_told == g_allocations, "the live panel hears of every allocation");
     Check(g_badArguments == 0 && g_allocations > 0, "the title's calls get the title's registers");
     printf(g_failed ? "%d checks FAILED\n" : "all checks passed\n", g_failed);
     fclose(stderr);

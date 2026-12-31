@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "guest_thread.h"
+#include "hitch_recorder.h"
 
 extern "C" PPC_FUNC(__imp__sub_827773D0);
 PPC_FUNC(sub_827DEB50);
@@ -24,6 +25,10 @@ PPC_FUNC(sub_827773D0);
 
 GuestThread::WaitScope::WaitScope(WaitKind k) : kind(k), t0(0) {}
 GuestThread::WaitScope::~WaitScope() {}
+
+// The timing log, off: with it on, audio_ask.cpp only adds a report of how long each wait took.
+bool HitchRecorder::On() { return false; }
+void HitchRecorder::WaitForAudioThread(const uint8_t*, double) {}
 
 using Clock = std::chrono::steady_clock;
 

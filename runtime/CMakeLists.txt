@@ -1032,6 +1032,19 @@ target_include_directories(heap_watch_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/o1heap ${XENON_ROOT}/XenonUtils
     $<TARGET_PROPERTY:ppc_image,INTERFACE_INCLUDE_DIRECTORIES>)
 
+# Both build sources of the game, which need the macro clean-up it gets on Windows (`far` is a
+# name in hitch_recorder.h).
+if(WIN32)
+    foreach(t audio_ask_test heap_watch_test)
+        if(MSVC)
+            target_compile_options(${t} PRIVATE "/FI${CMAKE_CURRENT_SOURCE_DIR}/host/win_compat.h")
+        else()
+            target_compile_options(${t} PRIVATE
+                "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/host/win_compat.h")
+        endif()
+    endforeach()
+endif()
+
 # THE VULKAN BRING-UP'S DECISIONS (tools/vk_bringup_test.cpp): going on without a validation
 # layer that is not installed, and which device is used. Needs a Vulkan driver, no window.
 add_executable(vk_bringup_test EXCLUDE_FROM_ALL
