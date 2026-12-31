@@ -196,7 +196,8 @@ done
 printf '    %-20s          2 x 18 controller button icons (our art)\n' "pad_chips/"
 
 cp "$ROOT/tools/extract_stfs.py" "$STAGE/tools/"
-cp "$ROOT/LICENSE" "$ROOT/CHANGELOG.md" "$ROOT/tools/release/README.md" "$STAGE/"
+# recomplauncher.json: what RecompLauncher reads, at the top of the archive (docs/recomplauncher.md).
+cp "$ROOT/LICENSE" "$ROOT/CHANGELOG.md" "$ROOT/tools/release/README.md" "$ROOT/recomplauncher.json" "$STAGE/"
 cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$STAGE/LICENSE.DXC"
 cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$STAGE/LICENSE.XENIA"
 # Get-Content of two files piped to Set-Content: their lines, CRLF, one final CRLF.

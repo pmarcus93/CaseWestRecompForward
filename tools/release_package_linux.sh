@@ -109,6 +109,8 @@ cmake -DEXE="$STAGE/cw_runtime" -P "$STAGE/rpath.cmake" || fail "could not set t
 rm "$STAGE/rpath.cmake"
 RP=$(objdump -p "$STAGE/cw_runtime" | awk '$1=="RUNPATH"||$1=="RPATH"{print $2}')
 [ "$RP" = '$ORIGIN/lib' ] || fail "the library search path is '$RP', not \$ORIGIN/lib"
+# What RecompLauncher reads, at the top of the archive (docs/recomplauncher.md).
+cp "$ROOT/recomplauncher.json" "$STAGE/"
 
 # The libraries, resolved from the binary's OWN ldd rather than from a hand-written
 # list. A list drifts the first time a dependency is added and nobody notices until a
