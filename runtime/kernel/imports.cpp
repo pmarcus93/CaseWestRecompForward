@@ -89,6 +89,7 @@
 #include "memory.h"
 #include "xex_imports.h"
 #include "xlive_glue.h"  // XenonLive: the account, and where achievements go
+#include "../host/recomp_achievements.h" // ...and RecompLauncher, which shows them
 #include "xlive_session.h" // XenonLive: this machine's XNADDR for XNetGetTitleXnAddr
 #include "xlive_social.h" // XenonLive: the XLiveBase messages (friends, invites)
 #include "xlive_session.h"  // the XGI session surface (co-op), off by default
@@ -5856,6 +5857,7 @@ static uint32_t DispatchAppMessage(uint32_t app, uint32_t message, void* buffer,
         // returning 0 here is what stops the title tearing down the save it has
         // already created.
         CwXlive_RecordAchievements(earned);
+        RecompAchievements::Earned(earned);
         return 0;
     }
 

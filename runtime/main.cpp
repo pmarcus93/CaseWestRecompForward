@@ -70,6 +70,8 @@ static int (*const __llvm_profile_write_file)(void) = nullptr;
 #include "host/bug_report.h"
 #include "host/log_file.h"
 #include "host/overlay_gen.h"
+#include "host/prepare.h"
+#include "host/recomp_achievements.h"
 #include "host/project_version.h"
 #include "host/stfs_extract.h"
 #include "host/settings.h"
@@ -300,6 +302,7 @@ bool RunDiag()
 } // namespace
 
 static std::string g_optionFlagReport;
+static bool g_playFlag = false; // --play was given
 
 // PLAYER-FACING OPTION FLAGS, consumed before anything else looks at argv.
 //
@@ -325,17 +328,32 @@ static void ConsumeOptionFlags(int& argc, char** argv)
     {
         const char* a = argv[i];
         const char* key = nullptr;
+        const char* value = "1";
+        const char* what = "";
         if (strcmp(a, "--debug-menu") == 0)
+        {
             key = "CW_DEBUG_MENU";
+            what = "the title's own debug menu: F4 opens it, F2 the DebugJump screen";
+        }
+        // For another launcher (docs/recomplauncher.md) or a shortcut: straight into the game.
+        // Not inferred from RECOMPLAUNCHER=1, which is also set for a player who skipped that
+        // launcher's setup and needs our own to install the game.
+        else if (strcmp(a, "--play") == 0)
+        {
+            key = "CW_LAUNCHER";
+            value = "0";
+            what = "straight into the game, without the launcher";
+            g_playFlag = true;
+        }
         if (!key)
         {
             argv[out++] = argv[i]; // not ours: hand it on untouched
             continue;
         }
 #ifdef _WIN32
-        _putenv_s(key, "1");
+        _putenv_s(key, value);
 #else
-        setenv(key, "1", /*overwrite=*/1);
+        setenv(key, value, /*overwrite=*/1);
 #endif
         // RECORDED, NOT PRINTED YET. This runs before LogFile::Begin, so anything
         // written here goes to the console and is MISSING from cw_runtime.log — which
@@ -346,8 +364,7 @@ static void ConsumeOptionFlags(int& argc, char** argv)
         g_optionFlagReport += a;
         g_optionFlagReport += " -> ";
         g_optionFlagReport += key;
-        g_optionFlagReport += "=1 (the title's own debug menu: F4 opens it, F2 the "
-                              "DebugJump screen)\n";
+        g_optionFlagReport += std::string("=") + value + " (" + what + ")\n";
     }
     argc = out;
     argv[out] = nullptr;
@@ -390,6 +407,9 @@ static void UseBundledVulkanDriver()
 
 int main(int argc, char** argv)
 {
+    HostPaths::ApplyLauncherData();
+    if (!HostPaths::LauncherData().empty())
+        Settings_UseLauncherDefaults();
     ConsumeOptionFlags(argc, argv);
 
     if (argc > 1 && strcmp(argv[1], "--smoke") == 0)
@@ -502,6 +522,10 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    // The three steps above and the unpack, in one, for another launcher to run.
+    if (argc > 1 && strcmp(argv[1], "--prepare") == 0)
+        return Prepare::Run(argc, argv);
+
     // THE DIAGNOSTIC MODE (part 105, docs/steam-deck-plan.md §3 item 1): print every
     // fact a bug report needs and exit. Written for a player pasting into an issue —
     // one line per fact — and it goes through the same log tee as a game run, into
@@ -607,10 +631,17 @@ int main(int argc, char** argv)
     // player's double-click gets it and no dev recipe changes. The settings need
     // their home decided before the launcher edits them; the same calls run again
     // below on the normal path and are idempotent (the migration guards itself).
-    bool fromLauncher = false;
-    static const char* const kDamagedGame =
+    // --play counts: that player has no console either, so a failed start needs the window.
+    bool fromLauncher = g_playFlag;
+    // What to do about damaged game files. Outside our launcher, --prepare skips a game that
+    // is there, so the damaged one has to go first.
+    const std::string reinstall =
+        g_playFlag ? "Delete this folder, then set the game up again:\n" +
+                         HostPaths::Utf8(HostPaths::Game())
+                   : "Drop your package on the launcher to install it again.";
+    const std::string damagedGame =
         "The game's program file (default.xex) is damaged, or is not Dead Rising 2: Case "
-        "West's.\n\nDrop your package on the launcher to install it again.";
+        "West's.\n\n" + reinstall;
     {
         const char* l = getenv("CW_LAUNCHER");
         if (l && *l && strcmp(l, "0") != 0)
@@ -860,7 +891,7 @@ int main(int argc, char** argv)
                 "docs/xenonrecomp-upstream-bugs.md.\n",
                 xexPath, image.base, image.size, image.sections.size());
         if (fromLauncher)
-            Host_ShowBootFailure(kDamagedGame);
+            Host_ShowBootFailure(damagedGame);
         return 1;
     }
 
@@ -932,7 +963,7 @@ int main(int argc, char** argv)
     {
         fprintf(stderr, "runtime: entry point 0x%zX was not recompiled\n", image.entry_point);
         if (fromLauncher)
-            Host_ShowBootFailure(kDamagedGame);
+            Host_ShowBootFailure(damagedGame);
         return 1;
     }
 
@@ -948,6 +979,7 @@ int main(int argc, char** argv)
     // never blocks, so this costs the boot nothing whether or not the player
     // has an account or a network.
     CwXlive_Start(XexTitleId());
+    RecompAchievements::Start(ContentSettingsDir(), ProjectVersion());
     CallerLr_SelfTest();
     // The bug-report capture (F8/F9): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.

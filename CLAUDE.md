@@ -518,6 +518,7 @@ corrected position rather than repeating the fix.
   - **`imported-fixes.md`** — **every fix taken from Case Zero, with the source commit and
     the date it landed here**, so a later revision in the sibling can be diffed rather than
     re-derived. The operator asked for this by name.
+  - `recomplauncher.md`: RecompLauncher, another project's launcher that can install this port.
   - `reusability.md` — the tier list for what may be extracted into shared code, and the
     two rules governing it. Relevant at W6, not before.
 - `runtime/` — the host runtime, transplanted from Case Zero in W1 (`docs/w1-transplant-notes.md`).

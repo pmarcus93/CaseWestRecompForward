@@ -109,6 +109,8 @@ cmake -DEXE="$STAGE/cw_runtime" -P "$STAGE/rpath.cmake" || fail "could not set t
 rm "$STAGE/rpath.cmake"
 RP=$(objdump -p "$STAGE/cw_runtime" | awk '$1=="RUNPATH"||$1=="RPATH"{print $2}')
 [ "$RP" = '$ORIGIN/lib' ] || fail "the library search path is '$RP', not \$ORIGIN/lib"
+# What RecompLauncher reads, at the top of the archive (docs/recomplauncher.md).
+cp "$ROOT/recomplauncher.json" "$STAGE/"
 
 # The libraries, resolved from the binary's OWN ldd rather than from a hand-written
 # list. A list drifts the first time a dependency is added and nobody notices until a
@@ -173,6 +175,7 @@ cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$STAGE/lib/LICENSE.DXC"
 cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$STAGE/lib/LICENSE.XENIA"
 cat "$ROOT/runtime/thirdparty/imgui/LICENSE.txt" "$ROOT/runtime/thirdparty/imgui/LICENSE-PARTS.txt" \
     > "$STAGE/lib/LICENSE.imgui"
+sh "$ROOT/tools/licenses/rl_achievements.sh" > "$STAGE/lib/LICENSE.rl_achievements"
 printf '    %-30s %8s KB\n' "libdxcompiler.so" "$(( $(stat -c%s "$DXC_SRC") / 1024 ))"
 
 # The drop-in step's dev-side tool, kept as the REFERENCE implementation: the runtime
@@ -290,6 +293,7 @@ echo "==> generating THIRD_PARTY.md"
     echo '| miniz (Rich Geldreich, RAD Game Tools) | public domain / unlicense | compiled in (the PNG writer of the F8/F9 bug-report capture) |'
     echo '| Xenia (Ben Vanik) | BSD 3-Clause | the packed-mip layout rule in the renderer follows its `GetPackedMipOffset`; license in `lib/LICENSE.XENIA` |'
     echo '| Dear ImGui (Omar Cornut) | MIT | compiled in (the performance panel and the live tuning panel, for development); license in `lib/LICENSE.imgui` |'
+    echo '| Recomp Achievements (Ripalda), with rcheevos (RetroAchievements) and cJSON (Dave Gamble) | Recomp Achievements License 1.1; MIT; MIT | compiled in (tells RecompLauncher which achievements were earned); licenses in `lib/LICENSE.rl_achievements` |'
     echo '| Vulkan loader | Apache 2.0 | NOT bundled — the host system supplies it |'
     echo '| XenonLive client library (libxlive) | see the XenonLive repository | compiled in: the account, achievements, friends and co-op sessions over the XenonLive service |'
     echo '| curl (libcurl) | curl licence (MIT-style) | compiled in, static, HTTP(S) only |'

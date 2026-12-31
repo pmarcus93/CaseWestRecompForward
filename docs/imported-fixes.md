@@ -3798,3 +3798,36 @@ One session each, and not the same scenes. Without a window, no difference in la
 | **Files** | `runtime/host/window.cpp`, `docs/releasing.md`, `tools/release_publish.sh` |
 
 **Owed:** a person with two screens, and a click on the title bar in the game.
+
+## §74: RecompLauncher support (Case Zero #66 `97e085a`, #70 `af1f786`, #107 `599c6df`), 2026-12-30
+
+[RecompLauncher](https://github.com/elripalda/RecompLauncher), another project's launcher, can install this port, set it up, change
+its settings, start it and be told which achievements were earned. `docs/recomplauncher.md` is how it works and how to check it.
+
+| | |
+|---|---|
+| **Change** | `recomplauncher.json` in every download, `--prepare`, `--play`, one folder for everything (`RECOMPLAUNCHER_DATA`), its own default settings, and the achievements through a vendored library |
+| **Files** | `recomplauncher.json`, `runtime/host/prepare.*`, `runtime/host/recomp_achievements.*`, `runtime/thirdparty/rl_achievements/`, `tools/check_recomplauncher.py`, `tools/recomp_achievements_test.cpp` (all new); `host_paths.*`, `settings.*`, `main.cpp`, the packagers, `release_check.sh` |
+| **Method** | The usual three-way merge, from Case Zero's `origin/master`. `vk_renderer.cpp` and `CLAUDE.md` stayed as they were here |
+| **Addresses** | Two, in a comment only. Case Zero's `825C3EB8` and `825C3F80` are `825956C8` and `82595790` here: one match each, at 1.000. The disassembly shows the second called only after a finished write |
+| **Different here** | The World Detail, Brightness and Skip Intro rows are gone, because the settings do not exist here. Title ID `58410B00`, achievements 1 to 12. The list of debug switches is this port's. The checker also reads the Windows cross packager, and every packager that is added later |
+| **Not taken** | The README badge and the catalogue id: no Case West entry was found there. Case Zero's test results |
+
+**Checked** on an M4 Pro, without a window, in a temporary folder:
+
+| | |
+|---|---|
+| `--prepare` with the real package, given as a file and as its folder | ready in 6.9 to 7.8 s; 1,429 shaders, 0 failed; `default.xex` as in the game folder used for development |
+| Run again without `--game` | `Already built`, 0.3 s |
+| Killed during the unpack, then run again | asks for the package without `--game`; sets up with it |
+| Another file, Case Zero's package, an empty folder | `wrong-input game`, each with its reason |
+| A package cut short | refused, and no `default.xex` left |
+| `SteamDeck=1` | 1280x800 borderless in the settings file. A changed frame cap is kept by the next run |
+| `--play` with a copy of a real save | loads into play at 60 fps, 0 guest faults. The load is reported to the achievements library |
+| The real settings, saves, caches and game folder | the same before and after all runs |
+| `recomp_achievements_test` | passes, and fails with the "earned before" rule taken out |
+| `check_recomplauncher.py` | passes, also against their schema, and fails on a wrong key, title ID, flag and packager |
+| Linux and Windows | the changed files compile in the two release containers; the achievements and settings menu tests pass in the Linux one |
+
+**Owed:** a run in RecompLauncher itself, an achievement earned in play, the packaged downloads, and Windows, Linux and the
+Steam Deck. It installs only full releases, and 1.6.1 is a pre-release.

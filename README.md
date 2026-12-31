@@ -135,6 +135,10 @@ They live outside the game folder, so you can delete or replace it freely:
 - Mac: `~/Library/Application Support/Dead Rising 2 Case West/`
 - Linux and Steam Deck: `~/.local/share/Dead Rising 2 Case West/`
 
+**Using [RecompLauncher](https://recomplauncher.com)?** It keeps everything in the game's own folder
+instead, under `recompdata`. To bring your saves, close the game and copy the `default` folder from
+the place above into `recompdata/saves/`.
+
 **Coming from v1.1.2?** They carry over by themselves. Copy the folder above somewhere safe first,
 because this is a test version, and install the game again from your package.
 
