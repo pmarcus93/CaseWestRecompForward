@@ -5,6 +5,10 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
+A pre-release for Windows, macOS, Linux and the Steam Deck. The number follows Case Zero Recomp Forward 1.7.0.
+
 - With more than one screen, the launcher opens on the one under the mouse pointer, and the game opens on
   the one the launcher was on. Both always opened on the main screen.
 - Fixed on Mac: the game's window jumped down when its title bar was clicked.
