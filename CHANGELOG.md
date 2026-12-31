@@ -19,7 +19,7 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - The downloads now work with [RecompLauncher](https://recomplauncher.com): it can check your game
   package, set the game up, change its settings and start it. Started from there, the game keeps
   its saves and settings in that launcher's folder, so saves you already have must be
-  [copied by hand](https://github.com/pmarcus93/CaseWestRecompForward#saves-and-settings).
+  [copied by hand](https://github.com/pmarcus93/CaseWestRecompForward/blob/master/docs/install.md#saves-and-settings).
   A new setup there starts full screen at 1080p and 60 fps with VSync, or at 1280x800 on a Steam
   Deck. This has not been tried in RecompLauncher itself yet.
 - Started from RecompLauncher, the game reports its achievements to it as you earn them. Of the 12, Double the Fun
