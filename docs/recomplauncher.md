@@ -72,6 +72,12 @@ settings page before the setup has run: change both together.
 **MetalFX** has no row in its settings page, because the file cannot limit a row to one system. It is
 in the in-game settings menu, off by default.
 
+## System requirements
+
+The manifest's `system` repeats what the README says, and nothing more: their guide forbids guessed
+values. Processor (outside the Mac), memory and a recommended PC are left out because the README
+states none. Change both together.
+
 ## Saves from before
 
 A player who already has saves starts without them there, because the folder is a new one. Its rules
