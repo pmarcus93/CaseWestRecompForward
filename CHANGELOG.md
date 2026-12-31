@@ -5,6 +5,9 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [Unreleased]
 
+- With more than one screen, the launcher opens on the one under the mouse pointer, and the game opens on
+  the one the launcher was on. Both always opened on the main screen.
+- Fixed on Mac: the game's window jumped down when its title bar was clicked.
 - A frame cap now keeps exact step with the screen. It was a tiny bit fast, so the delay grew slowly and
   then dropped back, about every two minutes at 72 fps on a 144 Hz screen. On Mac the cap also follows the
   screen's real refresh rate, which is never quite the one the system reports.

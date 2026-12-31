@@ -3786,3 +3786,15 @@ in `CW_VK_FRAMES_IN_FLIGHT` or on the live panel stays as given.
 | present to display in busy scenes, medians of 10 s | 23 to 44 ms | 25 to 32 ms |
 
 One session each, and not the same scenes. Without a window, no difference in late frames was found.
+
+## §73: The game opens on the launcher's screen, and the title bar can be clicked on a Mac (Case Zero #7: `d607cec`, `c346615`), and a scan before each release (#76: `27c5747`), 2026-12-30
+
+| | |
+|---|---|
+| **Screen** | Every window opened on display 0. The launcher now opens on the display under the mouse pointer, and the progress window and the game on the display the launcher was on when it closed. Without the launcher the game opens on display 0, as before |
+| **Title bar** | macOS only. A click on it gives the window focus, which captured the mouse at once and moved the pointer to the centre of the window, and the window drag followed. Capture now waits until no button is held |
+| **Here** | The small windows are also sized for the display they open on (`SmallWindowScale`), which Case Zero does not do |
+| **Release** | `docs/releasing.md` (new) has the steps for this project, with the VirusTotal scan before Publish. `release_publish.sh` names it when the draft is made |
+| **Files** | `runtime/host/window.cpp`, `docs/releasing.md`, `tools/release_publish.sh` |
+
+**Owed:** a person with two screens, and a click on the title bar in the game.

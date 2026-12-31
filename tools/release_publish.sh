@@ -77,4 +77,4 @@ git -C "$ROOT" ls-remote --exit-code --tags "https://github.com/$REPO" "$TAG" >/
 PRE=(); case $VERSION in *-*) PRE=(--prerelease) ;; esac
 gh release create "$TAG" -R "$REPO" --draft --verify-tag ${PRE[@]+"${PRE[@]}"} \
     --title "Case West Recomp Forward $TAG" --notes-file "$NOTES" "${FILES[@]}" "$DIR/SHA256SUMS"
-echo "    a draft. Read it on GitHub, then publish it there."
+echo "    a draft. Read it on GitHub, scan the files (docs/releasing.md), then publish it there."
