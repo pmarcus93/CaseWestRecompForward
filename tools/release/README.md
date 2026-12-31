@@ -14,7 +14,8 @@ with the Xbox 360's GPU commands translated to Vulkan.
 run turns it into everything else it needs.
 
 **The single-player game is playable start to finish** and should look right in nearly all
-places. There are no online features: no co-op, leaderboards or achievements.
+places. There are no online features: no co-op, leaderboards or achievements. Started from
+RecompLauncher, the game does report its achievements to it.
 
 ## Requirements
 

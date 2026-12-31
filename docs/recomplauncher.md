@@ -27,6 +27,7 @@ written outside it. `{data}` in the file is `RECOMPLAUNCHER_DATA`:
 {data}/assets/                 the unpacked game, the shaders, the generated menu files
 {data}/saves/default/          the saves
 {data}/saves/cw_settings.txt   the settings
+{data}/saves/recomp_achievements.txt   the achievements earned so far
 {data}/cache/                  the pipeline caches (left out of its backups)
 {data}/xenonlive/captures/     F8/F9 bug reports
 {data}/cw_runtime.log          the log
@@ -44,6 +45,31 @@ find them: it skips that step, prepares fewer shaders and still reports success.
 
 **Why `--play` is an argument** and not implied by `RECOMPLAUNCHER=1`: that variable is also set when
 the player skipped the setup, and then our own launcher is what installs the game.
+
+## Achievements
+
+`runtime/host/recomp_achievements.cpp` tells RecompLauncher which of the title's 12 achievements (ids
+1 to 12) were earned, through its library (`runtime/thirdparty/rl_achievements`). It hides nothing and
+draws nothing: the launcher shows the notification, and reads the names and scores from the player's copy.
+
+- **Where they come from:** the title's own `XUserWriteAchievements` (`kernel/imports.cpp`).
+- **One cannot be earned:** number 8, Double the Fun, needs online co-op, which this version does not have.
+- **The title repeats itself.** It remembers what it wrote only until it exits: `sub_825956C8` looks in a
+  list in memory that `sub_82595790` fills. After a restart an old achievement is written again when its
+  condition is next checked. The launcher recognises an old one only in the first 10 seconds after a load,
+  so a later one would count as Ranked. We keep the earned ids in `{data}/saves/recomp_achievements.txt`,
+  and after a load a known one is sent as `earlier`.
+- **Not covered:** a save from before this existed has no such record, so its old achievements can count as
+  Ranked once, if the title writes them more than 10 seconds after the load.
+- **A new game started from the slot list:** showing the list reads the save too, which counts as a load. So
+  an achievement earned again in that new game is sent as `earlier`, not as new.
+- **Casual, not Ranked:** a session with the debug menu, debug tunables, the live panel or its values, or
+  scripted presses.
+- **No catalogue id is sent.** The library does not need one, and Case West is not known to be listed.
+- **Off** unless `RL_SESSION`, `RECOMPLAUNCHER_DATA` or `RL_ACH_TEST` is set.
+
+To check it: `recomp_achievements_test`, or start the game with `RL_ACH_TEST=1`, which writes each message
+to `rl_achievements_test.log` instead of a launcher.
 
 ## Default settings
 
@@ -108,16 +134,17 @@ On each system, with a build that was not set up before:
 2. A wrong file is refused with our message, and the real package sets up.
 3. The settings page shows the defaults above, and a change there reaches the game.
 4. Play goes straight to the game. A save made there loads after a restart.
-5. Nothing new is outside the game's folder: no `Dead Rising 2 Case West` folder in the usual places
+5. An achievement earned in play appears there, and an old one does not count again after a restart.
+6. Nothing new is outside the game's folder: no `Dead Rising 2 Case West` folder in the usual places
    (README, Saves and settings), nor a new pipeline cache.
-6. Mac: the app opens with no security message. Do this one with a build that the launcher
+7. Mac: the app opens with no security message. Do this one with a build that the launcher
    downloaded, because adding a folder does not test it.
-7. Steam Deck: the settings page shows 1280 x 800, in desktop and in game mode.
+8. Steam Deck: the settings page shows 1280 x 800, in desktop and in game mode.
 
 ## State (2026-12-30)
 
 - **Mac, from a terminal and without a window:** `--prepare` set the game up from the real package,
   refused wrong files, and recovered from a setup that was killed during the unpack. `--play` then
-  loaded a copied save into play, with everything written to the one folder.
-  `imported-fixes.md` §74 has the details.
+  loaded a copied save into play, with everything written to the one folder. No achievement was earned
+  in those runs; `recomp_achievements_test` covers what is sent. `imported-fixes.md` §74 has the details.
 - **Not run:** RecompLauncher itself on any system, the packaged downloads, Windows, Linux and the Steam Deck.
