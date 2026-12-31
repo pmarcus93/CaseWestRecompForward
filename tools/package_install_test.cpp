@@ -8,6 +8,8 @@
 // (host/stfs_extract.cpp) reads whole and cut short.
 //
 // Build: the CMake target package_install_test. Exit 1 if any prediction failed.
+// Under Wine set LC_ALL=C.UTF-8. In the C locale Wine cannot make the folder with a name in
+// other alphabets, and the test ends there with exit 3.
 
 #include "package_install.h"
 
@@ -134,8 +136,11 @@ int main()
     const Progress count = [&](bool copy, uint64_t, uint64_t) { ++(copy ? copying : unpacking); };
     Check(Install(root / "usb", pkgs, game, err, count) == Problem::None &&
           fs::exists(pkgs / "dropped" / hash), "the copy is kept, so it can be unpacked again");
-    std::ifstream xex(game / "default.xex", std::ios::binary);
-    const std::string got{ std::istreambuf_iterator<char>(xex), {} };
+    std::string got;
+    {   // closed before the folder is removed below: Windows removes no open file
+        std::ifstream xex(game / "default.xex", std::ios::binary);
+        got.assign(std::istreambuf_iterator<char>(xex), {});
+    }
     Check(got == std::string(kXexBytes, 7), "default.xex came out whole");
     Check(copying == 3 && unpacking == 1, "both halves report progress");
 
