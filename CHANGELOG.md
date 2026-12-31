@@ -24,6 +24,8 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
   Deck. This has not been tried in RecompLauncher itself yet.
 - Started from RecompLauncher, the game reports its achievements to it as you earn them. Of the 12, Double the Fun
   needs online co-op, which this version does not have. Nothing changes if you do not use RecompLauncher.
+- New icon on Windows, Mac and Linux: two people on a cliff at dusk. The Mac app has it from the first start,
+  instead of taking the picture of the installed game.
 
 ## [1.6.1] - 2026-12-30
 

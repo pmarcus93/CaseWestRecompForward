@@ -221,9 +221,6 @@ CzPadLayout Host_PadLayout()
 #include "recomp_achievements.h"
 #include "../kernel/xlive_overlay_glue.h"
 #include "png_icon.h"
-#if defined(__APPLE__)
-#include "app_icon.h"
-#endif
 #include "settings.h"
 #include "pacing_graph.h"
 #include "input_timer.h"
@@ -1797,9 +1794,6 @@ static void ApplyGameIcon(SDL_Window* win)
     if (!s) return;
     SDL_SetWindowIcon(win, s);
     SDL_FreeSurface(s);
-#if defined(__APPLE__)
-    AppIcon::SetOnce(HostPaths::Game() / "X_IMAGEID_GAME.PNG");
-#endif
     // SDL2's Wayland backend has no SetWindowIcon (the protocol lets a compositor take the
     // icon from the app-id's .desktop entry instead; SDL3 grew xdg-toplevel-icon), so on a
     // Wayland session this call is a no-op and the line below says so rather than letting

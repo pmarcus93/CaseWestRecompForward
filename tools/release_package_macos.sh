@@ -20,6 +20,7 @@
 #   Contents/Resources/{cw_defaults.env,prewarm.keys,vs_recipes.bin,kbm_chips/,pad_chips/,licenses/}
 #                                      HostPaths::ShippedDir(), which is Contents/Resources
 #                                      inside a bundle and the exe's directory elsewhere
+#   Contents/Resources/cw_runtime.icns the app's icon, our own art (tools/release/icon/)
 #   Contents/Frameworks/               SDL2 (real, not sdl2-compat), LGPL libavcodec/
 #                                      libavutil, the Vulkan loader, MoltenVK, DXC (the
 #                                      translator searches <exe>/../Frameworks on macOS)
@@ -198,6 +199,7 @@ for LAYOUT in playstation nintendo; do
     [ "$N" -eq 18 ] || fail "tools/release/pad_chips/$LAYOUT has $N of 18 button icons"
     mkdir -p "$RES/pad_chips/$LAYOUT" && cp "$ROOT/tools/release/pad_chips/$LAYOUT"/*.dxt "$RES/pad_chips/$LAYOUT/"
 done
+cp "$ROOT/tools/release/icon/cw_runtime.icns" "$RES/"
 printf 'CW_VKDRAW=1\nCW_LAUNCHER=1\n' > "$RES/cw_defaults.env"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -209,6 +211,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>io.github.pmarcus93.casewestrecompforward</string>
     <key>CFBundleName</key><string>Case West Recomp Forward</string>
     <key>CFBundleDisplayName</key><string>Case West Recomp Forward</string>
+    <key>CFBundleIconFile</key><string>cw_runtime</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$NUMBERS</string>
     <key>CFBundleVersion</key><string>$NUMBERS</string>
