@@ -9,7 +9,7 @@ v1.7.0 was tagged and drafted but not published, so the page says what is new si
 | artifact | machine | built from | gates |
 |---|---|---|---|
 | macOS zip | M4 Pro Mac | `v1.7.1` | passed |
-| Windows zip | | | |
+| Windows zip | Windows 11 PC | `v1.7.1` | passed; the zip also ran to the title screen |
 | Linux tarball, AppImage | M4 Pro Mac, in containers | `v1.7.1` | passed |
 | Steam Deck tarball | M4 Pro Mac, in containers | `v1.7.1` | passed |
 
