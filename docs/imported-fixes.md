@@ -3934,3 +3934,11 @@ not covered). A headless run to a crowd and a short session ended normally.
 three runs a side, on a Windows laptop in both power modes. Prediction: the Main Thread's busy time falls by at least 3%. Drop
 the option if it is under 1%. If it wins, decide whether to leave the older processors out or ship a second download.
 For the Windows cross build: `CW_CMAKE_ARGS=-DCW_PPC_X64_V3=ON tools/release_build_windows_cross.sh`.
+
+## §81: No user name in a Windows download (Case Zero #114: `66a7156`), 2027-01-01
+
+Four self-test messages in `runtime/kernel/xlive_*.cpp` print `__FILE__`, a full path in a Windows build. `runtime/CMakeLists.txt`
+now shortens it to a path inside the repository, and `tools/release_package_windows.ps1` refuses an exe or DLL with a
+`C:\Users\...` path. It only warned before. The macOS, Linux and Windows cross builds already had their own way to do this.
+
+**Owed:** a native Windows build with it.
