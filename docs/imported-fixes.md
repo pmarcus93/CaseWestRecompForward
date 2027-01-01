@@ -3871,3 +3871,19 @@ A mouse button now counts only if SDL and macOS both say it is held (`HeldMouseB
 In Case Zero, played with a Switch Pro Controller, a release was missed again and X did not stay down.
 
 **Owed:** the same check in this game. Windows and Linux are unchanged, and the fault has not been seen there.
+
+## §78: Short stalls are not heard, and the log says how the sound is doing (Case Zero #116: `04aeb2a`), 2027-01-01
+
+| | |
+|---|---|
+| **Reserve** | The game keeps 100 ms of sound ready and refills it after a stall, so sound plays about 100 ms later. `CW_AUDIO_RESERVE_MS` sets it, 0 is the old behaviour |
+| **Long sessions** | The pump's clock is slightly fast, so the queue could fill to its 200 ms limit, where frames are thrown away. It now slows down before that |
+| **Declined sounds** | A context whose layout did not hold stayed silent for the rest of the session. Now only that one sound is |
+| **Log** | A line when sound drops out, a summary once a minute, and only the first uses of each XMA context and of `MmMapIoSpace` |
+| **Files** | `runtime/audio/{audio_out,audio_ring,audio_reserve}.*`, `runtime/kernel/{audio,imports}.cpp`, `tools/audio_reserve_test.cpp`, `docs/audio-reserve.md` |
+| **Different here** | Nothing in the change itself. Case Zero's iPad output and `CZ_AUDIO_DUMP` do not exist here and were not brought |
+| **Guest addresses** | none |
+
+`docs/audio-reserve.md` is how it works, its switches, and what was checked.
+
+**Owed:** play with sound, lip sync in cutscenes, Windows and Linux.
