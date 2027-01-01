@@ -16,9 +16,9 @@
 #include <vector>
 
 // The settings and hitch-recorder seams pacing_graph.cpp reaches for.
-static bool g_setting = false;
-bool Settings_PerfPanel() { return g_setting; }
-void Settings_SetPerfPanel(bool on) { g_setting = on; }
+static CzPerfPanel g_setting = CzPerfPanel::Off;
+CzPerfPanel Settings_PerfPanel() { return g_setting; }
+void Settings_SetPerfPanel(CzPerfPanel shown) { g_setting = shown; }
 namespace HitchRecorder
 {
 void Present(uint32_t, double) {}
@@ -83,12 +83,15 @@ int main()
           "when the display stops reporting the CPU samples are used again");
     (void)old;
 
-    g_setting = false;
     Check(!Visible(), "F6 starts hidden from the saved setting");
-    Toggle();
-    Check(g_setting && Visible(), "Toggle flips the saved setting and shows the panel");
-    Toggle();
-    Check(!g_setting && !Visible(), "and hides it again");
+    Next();
+    Check(g_setting == CzPerfPanel::Fps && Visible(), "F6 shows the frame rate and saves it");
+    Next();
+    Check(g_setting == CzPerfPanel::Graph && Visible(), "then adds its graph");
+    Next();
+    Check(g_setting == CzPerfPanel::Full && Visible(), "then the full panel");
+    Next();
+    Check(g_setting == CzPerfPanel::Off && !Visible(), "and then hides it again");
 
     std::printf("%s (%d failed)\n", g_fail ? "FAIL" : "PASS", g_fail);
     return g_fail ? 1 : 0;

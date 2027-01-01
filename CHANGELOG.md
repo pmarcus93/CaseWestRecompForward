@@ -11,6 +11,9 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 - Fixed: a fault in one sound could silence others for the rest of the session. It was found in the
   code, and no player has reported it.
 - The log now says when sound dropped out, and is much shorter, so a bug report holds more of it.
+- The performance panel can now show only the frame rate, or the frame rate and its graph. Each press
+  of F6 goes one step further: frame rate, with the graph, the full panel, off. The same choice is in
+  the settings menu.
 
 ## [1.7.0] - 2026-12-31
 
