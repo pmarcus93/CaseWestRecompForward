@@ -3904,3 +3904,33 @@ In Case Zero, played with a Switch Pro Controller, a release was missed again an
 All three sizes were looked at in frame dumps, in runs without a window.
 
 **Owed:** the F6 key itself in a window, Windows and Linux.
+
+## §80: An option to compile the game code for newer x86 processors (Case Zero #111: `d87328a`), 2027-01-01
+
+`-DCW_PPC_X64_V3=ON` compiles the recompiled code with `-march=x86-64-v3` instead of `-msse4.1 -mavx`. **Off by default, and
+no frame time has been measured in either game.** For Windows, Linux and the Steam Deck; arm64 already has a fused multiply-add.
+
+Without FMA every guest `vmaddfp` widens to double and back to round once (XenonRecomp patch 0017). With it, it is one
+instruction, and MOVBE does the guest's byte-swapped loads and stores in one too.
+
+- `-ffp-contract=off` goes with it. Clang fuses `a * b + c` by default where the target has FMA, which would also change the
+  title's scalar arithmetic. `clang-cl` ignores that spelling with a warning and needs `/clang:-ffp-contract=off`.
+- Intel before Haswell (2013) and AMD before Excavator (2015) cannot run such a build. `cpu/cpu_features.cpp` asks before any
+  recompiled code runs and says what is missing. `CW_CPU_PRETEND_OLD=1` shows that message on a newer processor.
+- The log says which build it is: `[cpu] game code compiled for x86-64-v3`.
+
+**Measured in Case Zero** (Intel N150, Linux): the multiply-add itself 2.23 to 0.27 ns; 5 to 8% fewer instructions in three
+recompiled files. Both forms equal the C library's `fmaf` in 40 million cases (`tools/vmaddfp_test.cpp`; denormals and NaNs
+not covered). A headless run to a crowd and a short session ended normally.
+
+**Checked here** on an M4 Pro, through Rosetta, so nothing below says anything about speed:
+
+- All 229 generated files compile with the option. Together they have 7.5% fewer instructions (7.28 against 7.87 million).
+- A Linux build with it, in the release container: `--smoke` passes, and a 50 s start without a window or a renderer had no
+  fault. With `CW_CPU_PRETEND_OLD=1` it refuses and names what is missing.
+- `tools/vmaddfp_test.cpp` passes in both forms. The default macOS build passes `--smoke`, and arm64 refuses the option.
+
+**Owed:** a Windows and a Steam Deck build with it, a play session, and the crowd with and without the option, alternated,
+three runs a side, on a Windows laptop in both power modes. Prediction: the Main Thread's busy time falls by at least 3%. Drop
+the option if it is under 1%. If it wins, decide whether to leave the older processors out or ship a second download.
+For the Windows cross build: `CW_CMAKE_ARGS=-DCW_PPC_X64_V3=ON tools/release_build_windows_cross.sh`.
