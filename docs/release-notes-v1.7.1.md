@@ -8,8 +8,10 @@ v1.7.0 was tagged and drafted but not published, so the page says what is new si
 
 | artifact | machine | built from | gates |
 |---|---|---|---|
-| macOS zip | M4 Pro Mac | | |
+| macOS zip | M4 Pro Mac | `v1.7.1` | passed |
 | Windows zip | | | |
+| Linux tarball, AppImage | M4 Pro Mac, in containers | `v1.7.1` | passed |
+| Steam Deck tarball | M4 Pro Mac, in containers | `v1.7.1` | passed |
 
 ---
 
@@ -43,10 +45,12 @@ See the [changelog](https://github.com/pmarcus93/CaseWestRecompForward/blob/v1.7
 |---|---|
 | Windows 10 or later, 64-bit | `CaseWestRecompForward-windows-x86_64.zip` |
 | Mac, M1 or newer, macOS 15 or later | `CaseWestRecompForward-macos-arm64.zip` |
-
-This version has no Linux or Steam Deck download. The last one for those is [v1.6.1](https://github.com/pmarcus93/CaseWestRecompForward/releases/tag/v1.6.1).
+| Linux, 64-bit (Ubuntu 22.04 or newer, or equivalent) | `CaseWestRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
+| Steam Deck | `CaseWestRecompForward-steamdeck-x86_64.tar.gz` |
 
 **You need your own copy of the game**, as its Xbox 360 package. Unpack the download, open it and choose **Install the Game**, then **Play**. Macs need one extra step first: see [how to install](https://github.com/pmarcus93/CaseWestRecompForward/blob/v1.7.1/docs/install.md).
+
+**On Steam Deck** there is no launcher: follow the README inside the download to add your game package.
 
 ## Coming from an older version
 
