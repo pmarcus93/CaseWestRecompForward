@@ -3966,3 +3966,37 @@ of the 1280x720 run, on the 16:9 part that both share:
 - `CW_VK_CINE_BARS=1`: the menu stays 2560 wide, and a cutscene reached through DebugJump is 1920 wide, as in v1.7.1.
 - Leaving the menu, the last frame that draws the scene is still framed, so the old zoom does not flash.
 - `audio_reserve_test`, `present_pacing_test`, `refresh_caps_test`, `shown_frames_test` and `--smoke` pass. None covers this code.
+
+## §83: A detector for objects that pop in (ours), 2027-01-01
+
+**Reported:** a helicopter in the opening cutscene, a water jug in the facility, and a box in a cutscene appear suddenly.
+
+`CW_VK_POPIN=<dir>` follows every mesh of the scene and writes `popin.csv` and a picture for each one that starts being
+drawn in the middle of a shot. `runtime/gpu/popin.h` says how it names a cause and what it cannot tell. Off by default.
+It reads the picture back every frame, so no frame time from such a run counts.
+
+**Measured**, headless, 30 fps cap, the same cutscene at both shapes. Reports with a position on screen:
+
+| Cutscene | 21:9 | 16:9 |
+|---|---|---|
+| `809_waiting` (DebugJump, Case 2-1) | 37 | 1 |
+| `807_the_mission` (DebugJump, Case 1-1) | 20 | 10 |
+
+In `809_waiting` at 21:9, 33 of the 37 start at or beyond the edge of the title's own 16:9 view. Cutscene cameras are not
+widened as the roaming one is (`cpu/camera_fov.cpp`), so the title leaves out what is beyond that edge. Two cases seen in
+the pictures, both at 21:9:
+
+* `801_ending_b`: the watch on the zombie's wrist is missing in one frame and there in the next. Not reported at 16:9.
+* `809_waiting`: a monitor at the right loses its front panel, which shows the circuit board inside, and then the rest.
+
+**The boxes are right:** 98% to 100% of the placed ones are on screen, as they must be for a title that culls.
+
+**Limits.** About a third of the draws have no position. A report is a candidate: most are hidden behind something, or are
+an actor moving. It does not report an object that disappears, and the pictures do not say how big the visible change is.
+The outlines are drawn on the fourth picture only. A first version drew them on the third, and a script that compared the
+pictures then found a change in every small box: its own outline.
+
+**Not found yet:** the helicopter, the jug and the box. DebugJump has four destinations, and `806_the_outpost` and
+`808_somethings_missing` are not among them, so those need a played session.
+
+`tools/popin_test.cpp`: 13 checks on made-up scenes.

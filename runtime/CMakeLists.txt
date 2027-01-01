@@ -437,6 +437,7 @@ add_executable(cw_runtime
     cpu/pc_options_cw.cpp            # the Visuals panel's guest-side half (Case Zero part 60, default path only)
     cpu/input_latency.cpp            # when the title reads the controller (Case Zero v1.6.0)
     cpu/input_timer_guest.cpp        # the input delay timer: its Case West addresses
+    gpu/popin.cpp                    # CW_VK_POPIN: which objects appear in the middle of a shot
     cpu/cinematic_state.cpp          # is a cutscene playing in the game, for the ultrawide framing
     cpu/live_values.cpp              # the title's named values, for the live panel
     cpu/live_zone.cpp                # which zone the player is in, for the live panel
@@ -1051,6 +1052,13 @@ add_executable(shown_frames_test
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/shown_frames_test.cpp
     host/shown_frames.cpp)
 target_include_directories(shown_frames_test PRIVATE host)
+
+# THE POP-IN DETECTOR'S CHECK (tools/popin_test.cpp): made-up scenes with known answers. Exit 1 = a
+# prediction failed.
+add_executable(popin_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/popin_test.cpp
+    gpu/popin.cpp)
+target_include_directories(popin_test PRIVATE gpu)
 
 # THE SOUND RESERVE'S CHECK (tools/audio_reserve_test.cpp): dropouts counted exactly, stalls hidden,
 # the delay bounded. Exit 1 = a prediction failed.
