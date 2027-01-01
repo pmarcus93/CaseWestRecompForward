@@ -1,8 +1,7 @@
 # Case West Recomp Forward
 
 Play **Dead Rising 2: Case West** (Capcom / Blue Castle Games, 2010), the Xbox 360 exclusive
-epilogue to Dead Rising 2, as a native program on Windows, Mac, Linux and the Steam Deck. Chuck
-Greene and Frank West break into the Phenotrans facility.
+epilogue to Dead Rising 2, as a native program on Windows, Mac, Linux and the Steam Deck.
 
 [wivi514](https://github.com/wivi514) made the
 [original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp), which ended at
@@ -10,19 +9,12 @@ v1.1.2. Recomp Forward picks it up from there, to make it smoother, more stable 
 
 **[Download](../../releases)** · **[How to install](docs/install.md)** · **[Controls and help](docs/playing.md)** · **[What's new](CHANGELOG.md)**
 
-**The latest version is 1.7.1, for Windows, Mac, Linux and the Steam Deck.** Nobody has
-played it from start to finish yet, and it may have bugs that the original v1.1.2 does not, so
-[keep a copy of your saves](docs/install.md#saves-and-settings). If it does not work for you, use the
-[original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases).
-
 **No game data is included**: you need your own copy. This project is not affiliated with, or
 endorsed by, Capcom or Microsoft.
 
 ## What Recomp Forward adds
 
 We focus a lot on the **macOS version**, for Apple Silicon. Most improvements are on every system.
-Many come from [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward), our
-version of the prologue.
 
 ### Speed and smoothness
 
@@ -77,7 +69,8 @@ Vulkan renderer.
 ## More
 
 - [Building it yourself](docs/building.md), and [lessons for porting other Xbox 360 games](docs/gotchas.md)
-- [What came from Case Zero Recomp Forward](docs/imported-fixes.md), with measurements
+- [What came from Case Zero](docs/imported-fixes.md): the improvements the two projects share, with measurements
+- [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward): the prologue, ported the same way
 
 ## Credits and licensing
 
@@ -86,6 +79,6 @@ Vulkan renderer.
 - **[hedge-dev](https://github.com/hedge-dev)**: XenonRecomp and XenosRecomp, and UnleashedRecomp,
   which proved the approach. No GPL code is copied.
 
-This repository's own code is under **PolyForm Noncommercial 1.0.0** ([LICENSE](LICENSE)), which
-allows non-commercial forks. `THIRD_PARTY.md`, in every download, lists the other components and
+This repository's own code is under **PolyForm Noncommercial 1.0.0** (`LICENSE`), which allows
+non-commercial forks. `THIRD_PARTY.md`, in every download, lists the other components and
 their licenses. Dead Rising 2: Case West is © Capcom Co., Ltd.
