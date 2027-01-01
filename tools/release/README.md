@@ -3,7 +3,7 @@
 This project continues
 [wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp),
 which ended at v1.1.2. The number starts at 1.5.0 to follow Case Zero Recomp Forward. A
-pre-release, such as 1.7.1, is for testing and may have bugs that v1.1.2 does not.
+new version may have bugs that v1.1.2 does not, so keep a copy of your saves.
 
 This is a native port of the Xbox 360 XBLA title *Dead Rising 2: Case West*
 (Capcom / Blue Castle Games, 2010), produced by static recompilation. It is not an
@@ -25,8 +25,9 @@ RecompLauncher, the game does report its achievements to it.
   It is one file of about 1.2 GB with no extension.
 * **Keyboard/mouse or a controller — both are first-class.** The keyboard uses the
   Dead Rising 2 PC scheme (WASD + mouse look, left-click attack, right-click aim,
-  Space jump, E use; the full map prints in the log at startup, and a `kbmap.txt` in this
-  folder, beside `assets`, changes it). PlayStation, Xbox and Nintendo Switch Pro controllers
+  Space jump, E use; a `kbmap.txt` in this folder, beside `assets`, changes it;
+  [this page](https://github.com/pmarcus93/CaseWestRecompForward/blob/master/docs/keyboard-map.md)
+  says how). PlayStation, Xbox and Nintendo Switch Pro controllers
   get their own button icons, and any other controller SDL recognises works too. On-screen
   prompts switch between keys and buttons depending on which device you touched last.
 
@@ -37,7 +38,8 @@ RecompLauncher, the game does report its achievements to it.
    press Enter. Apple has not notarised the app, and without this macOS blocks it or hides its
    `assets` folder from it. Always keep the app and `assets` in the same folder.
 2. Open `cw_runtime.exe` on Windows, `CaseWestRecompForward.app` on a Mac, or run
-   `./cw_runtime` on Linux. The **launcher** opens. Choose **INSTALL THE GAME** and pick your
+   `./cw_runtime` on Linux. If Windows says it protected your PC, choose **More info**, then
+   **Run anyway**: the program is not signed. The **launcher** opens. Choose **INSTALL THE GAME** and pick your
    package file, or drag it (or a folder it is in) onto the window. Putting it in
    `assets/package/` by hand works too. Then pick your settings and press PLAY.
 3. The first run sets everything up, once, with progress shown as it goes:
@@ -99,9 +101,11 @@ if one fixes it, please report that along with your GPU and driver:
 fades as the caches fill. It should be far milder from the second launch on. If it
 never fades: `CW_VK_NO_PREWARM=1` disables the pipeline pre-warm as a test.
 
-**Performance**: the game's own frame pacing targets 30 fps on the 360;
-`CW_FPS_CAP=60` runs the mode the game itself ships for higher refresh. Lowering the
-resolution in the settings menu helps most in crowds.
+**Performance**: lower the resolution first, in the launcher or the in-game settings; it
+helps most in crowds. On a Mac, you can turn on MetalFX to upscale the picture to the window.
+A lower frame cap gives a steadier picture than one your machine cannot hold. Press **F6** for
+the frame rate, again to add the frame graph, and again for the full performance panel. Once
+more turns it off.
 
 **Sound**: `CW_NO_AUDIO_OUT=1` disables audio output entirely, `CW_NO_XMA_DECODE=1`
 disables the decoder — useful to tell a sound problem from a game problem when

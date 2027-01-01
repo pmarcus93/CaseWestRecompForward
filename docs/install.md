@@ -35,7 +35,7 @@ If it does not work for you, please
 3. Open `CaseWestRecompForward.app`. Always keep it in the same folder as `assets`.
 
 **Windows:** open `cw_runtime.exe`. If Windows says it protected your PC, choose **More info**,
-then **Run anyway**.
+then **Run anyway**: the program is not signed.
 
 **Linux:** allow the AppImage to run (`chmod +x` on the file), then open it. From the `.tar.zst`,
 open `cw_runtime`.
@@ -64,7 +64,7 @@ instead, under `recompdata`. To bring your saves, close the game and copy the `d
 the place above into `recompdata/saves/`.
 
 **Coming from v1.1.2?** They carry over by themselves. Copy the folder above somewhere safe first,
-because this is a test version, and install the game again from your package.
+and install the game again from your package.
 
 **Using a mod that adds zombie types?** The game can crash unless you set
 `CW_ZOMBIE_HEAP_GROWTH_MB=16`. The README in the download says how to set it.

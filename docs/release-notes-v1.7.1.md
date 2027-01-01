@@ -1,8 +1,8 @@
 # Release notes: v1.7.1
 
-**A pre-release.** The body is the text below the first `---`; `tools/release_publish.sh` sends that part to GitHub.
-This part is the internal record. The script does not mark this version as a pre-release by itself: do it on the draft,
-with `gh release edit v1.7.1 --draft --prerelease`.
+**A full release**, published on 2027-01-01. It was drafted as a pre-release, and the READMEs inside the downloads
+still call it one. The body is the text below the first `---`; `tools/release_publish.sh` sends that part to GitHub.
+This part is the internal record.
 
 v1.7.0 was tagged and drafted but not published, so the page says what is new since v1.6.1.
 
@@ -15,7 +15,7 @@ v1.7.0 was tagged and drafted but not published, so the page says what is new si
 
 ---
 
-**This is a pre-release, for testing.** Expect problems, and keep a copy of your saves. If it does not work for you, please open an issue and use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2).
+**Keep a copy of your saves.** If it does not work for you, please open an issue and use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2).
 
 The number follows [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward) 1.7.1, where many of these changes come from.
 
@@ -32,7 +32,7 @@ The number follows [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZ
 - On Mac, MetalFX upscaling is off by default again, because it could make crowds uneven. If your settings were already saved, yours stays as it is: turn it off if crowds stutter.
 - Fixed on Mac: X (Square) on a controller could do nothing after a click on **Play** in the launcher, or after a click back into the game from another app, until the next click.
 - Fixed on Mac: the game's window jumped down when its title bar was clicked.
-- The game is ready for [RecompLauncher](https://recomplauncher.com), with achievements, but I have not tried it there yet. RecompLauncher installs only full releases, so it will not offer this one.
+- The game is ready for [RecompLauncher](https://recomplauncher.com), with achievements, but I have not tried it there yet.
 - New icon: two people on a cliff at dusk.
 
 See the [changelog](https://github.com/pmarcus93/CaseWestRecompForward/blob/v1.7.1/CHANGELOG.md) for the details.

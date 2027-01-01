@@ -8,7 +8,7 @@ labels: steam-deck
 <!-- The README.md in the download says what to run and where the files are. -->
 
 **Which download:** Steam Deck / Linux AppImage / Linux tar.zst
-**Release version:** v1.5.0-alpha.
+**Release version:**
 **SteamOS version (Settings → System):**
 **Desktop Mode or Game Mode:**
 

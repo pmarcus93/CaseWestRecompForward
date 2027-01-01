@@ -111,8 +111,8 @@ ask ports not to copy old saves by themselves. The README says how to do it by h
 
 ## Before it reaches players
 
-- **It installs the latest full release, never a pre-release.** Case West 1.7.1 is a pre-release, so
-  players there get this only from a release that is not marked as one.
+- **It installs the latest full release, never a pre-release.** Case West 1.7.1 is a full
+  release, and the first one that carries the file.
 - **Listing:** no Case West entry was found in its list of supported games on 2026-12-30. The repository
   owner has to submit it, after a release that carries the file. The README has no badge until then.
 
