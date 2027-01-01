@@ -10,7 +10,7 @@ v1.1.2. Recomp Forward picks it up from there, to make it smoother, more stable 
 
 **[Download](../../releases)** · **[How to install](docs/install.md)** · **[Controls and help](docs/playing.md)** · **[What's new](CHANGELOG.md)**
 
-**Version 1.7.1 is a pre-release: a test version, for Windows, Mac, Linux and the Steam Deck.** Nobody has
+**The latest version is 1.7.1, for Windows, Mac, Linux and the Steam Deck.** Nobody has
 played it from start to finish yet, and it may have bugs that the original v1.1.2 does not, so
 [keep a copy of your saves](docs/install.md#saves-and-settings). If it does not work for you, use the
 [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases).
