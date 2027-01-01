@@ -3564,7 +3564,7 @@ exclusive 1 gives no framing, and state 7 with exclusive 1 does.
 - Clip planes: a draw whose projection is left alone keeps its planes too. Case Zero scales them.
 - Saved projections are cleared when a resolution is applied. Their key does not tell one ultrawide shape from another,
   so a change from 21:9 to 32:9 kept the old one's. Case Zero has the same key.
-- The main menu's backdrop is now cropped at 21:9 and 16:10, as in Case Zero. Before, it was stretched.
+- The main menu's backdrop is now cropped at 21:9 and 16:10, as in Case Zero. Before, it was stretched. **No longer: §82.**
 
 ### Checked here
 
@@ -3942,3 +3942,27 @@ now shortens it to a path inside the repository, and `tools/release_package_wind
 `C:\Users\...` path. It only warned before. The macOS, Linux and Windows cross builds already had their own way to do this.
 
 **Owed:** a native Windows build with it.
+
+## §82: The title screen is framed like a cutscene on ultrawide and 16:10 (this port's own), 2027-01-01
+
+A player at 2560x1080 reported that the title screen looked zoomed in on Chuck and Frank. §65 left it cropped on purpose: its
+backdrop is an exclusive cinematic in state FrontEnd, and only the in-game states were framed. Its camera is authored for 16:9
+all the same, so at 21:9 it lost a quarter of its height, and at 16:10 a tenth of its width.
+
+`Cinematic_FrontEndExclusive` (`runtime/cpu/cinematic_state.cpp`) now gives it a cutscene's framing. The bars
+(`CW_VK_CINE_BARS=1`, the live panel's "Ultrawide cutscenes" off) stay for cutscenes only, so a menu always fills the screen.
+`CW_VK_NO_CINE_FRAMING=1` is still the control for both.
+
+Checked on Windows (RTX 4050), headless, 30 fps cap, against v1.7.1. Each frame is scored by its best correlation with any frame
+of the 1280x720 run, on the 16:9 part that both share:
+
+| run | v1.7.1, median | with this, median |
+|---|---|---|
+| 2560x1080 | 0.830 | 0.990 |
+| 1280x800 | 0.909 | 0.998 |
+| 1280x720 | 0.999 | the reference |
+
+- At 21:9 the sides hold real scenery: the cliff goes on to the left and the mountains to the right. No gap was seen.
+- `CW_VK_CINE_BARS=1`: the menu stays 2560 wide, and a cutscene reached through DebugJump is 1920 wide, as in v1.7.1.
+- Leaving the menu, the last frame that draws the scene is still framed, so the old zoom does not flash.
+- `audio_reserve_test`, `present_pacing_test`, `refresh_caps_test`, `shown_frames_test` and `--smoke` pass. None covers this code.

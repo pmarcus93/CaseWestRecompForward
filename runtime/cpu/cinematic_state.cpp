@@ -33,7 +33,7 @@ namespace
 constexpr uint32_t kGameManagerPtr = 0x82AF3020;
 constexpr uint32_t kFlowTable = 0x82A75254;
 constexpr int kFlowSlots = 11;
-constexpr int kInGame = 7, kInGameTut1 = 8, kGameShow = 10;
+constexpr int kFrontEnd = 4, kInGame = 7, kInGameTut1 = 8, kGameShow = 10;
 constexpr uint32_t kCineRootPtr = 0x82A73DE0;
 constexpr uint32_t kCineRunning = 0x1830;
 constexpr uint32_t kCineExclusive = 0x1C;
@@ -75,4 +75,9 @@ CinematicState Cinematic_Read(const uint8_t* base)
 bool Cinematic_InGameExclusive(const CinematicState& s)
 {
     return s.exclusive && (s.flow == kInGame || s.flow == kInGameTut1 || s.flow == kGameShow);
+}
+
+bool Cinematic_FrontEndExclusive(const CinematicState& s)
+{
+    return s.exclusive && s.flow == kFrontEnd;
 }
