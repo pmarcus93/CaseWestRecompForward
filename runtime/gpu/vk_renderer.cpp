@@ -22517,6 +22517,8 @@ void EndFrame(const uint8_t* base)
     const float inner = g_cineFraming && WideMode() ? 1.0f / WideFovFactor() : 1.0f;
     Popin::EndFrame(R->frame, g_camera, inner, Cinematic_Read(base).flow, g_cineCutscene);
     g_camera = {};
+    if (g_bounds.size() > 50000)
+        g_bounds.clear();
 }
 }   // namespace popinfeed
 

@@ -168,6 +168,10 @@ void Tracker::EndFrame(uint64_t frame, const Camera& camera, float innerX, std::
         if (!drawn.count(id))
             ++m_meshes[id].skipped;
 
+    // What has been gone for a minute is forgotten, or a long session would only get slower.
+    if (frame % 600 == 0)
+        std::erase_if(m_meshes, [&](const auto& m) { return !m.second.skipped && m.second.lastDrawn + 3600 < frame; });
+
     for (size_t i = 0; i < m_pending.size();)
     {
         const Pending& p = m_pending[i];
@@ -188,7 +192,10 @@ namespace
 {
 constexpr size_t kPictures = 40;        // kept in memory: kWatch, the lag of the readback, and spare
 constexpr uint32_t kPictureWidth = 960;
-constexpr unsigned kMaxFiles = 400;
+// About 5 MB each. Play reports far more than a cutscene does, so it has a budget of its own and a
+// picture every few seconds at most: a long session must not run out before the next cutscene.
+constexpr unsigned kMaxCutscene = 1000, kMaxPlay = 300;
+constexpr uint64_t kPlayGap = 300;      // frames
 
 struct Picture
 {
@@ -218,8 +225,10 @@ std::vector<Event> g_waiting;           // reported, and their pictures not writ
 std::mutex g_nameMutex;
 std::string g_scene = "-";
 uint64_t g_frames = 0, g_sights = 0, g_placed[3] = {}, g_onScreen = 0, g_events = 0;
-unsigned g_files = 0;
+unsigned g_files = 0, g_playFiles = 0;
+uint64_t g_lastPlay = 0;
 uint64_t g_lastPixels = 0;
+bool g_cutscene = false;
 
 const Picture* Find(uint64_t frame)
 {
@@ -249,12 +258,15 @@ void DrawBox(std::vector<uint8_t>& rgb, uint32_t stride, const Picture& p, uint3
 // Four pictures in a column: two frames before, one before, the frame it appeared in, and that one
 // again with the boxes. The first three are clean, so that a script can tell a sudden change from the
 // camera's: the outlines are a change too, and in a small box they are all of it.
-void WritePicture(uint64_t frame, const std::vector<Event>& events)
+void WritePicture(uint64_t frame, const std::vector<Event>& events, bool cutscene)
 {
+    if (cutscene ? g_files - g_playFiles >= kMaxCutscene
+                 : g_playFiles >= kMaxPlay || (g_lastPlay && frame < g_lastPlay + kPlayGap))
+        return;
     const Picture* at[3] = { Find(frame - 2), Find(frame - 1), Find(frame) };
     std::vector<uint8_t> rgb;
     for (const Picture* p : at)
-        if (!p || !at[2] || p->w != at[2]->w || p->h != at[2]->h || g_files >= kMaxFiles)
+        if (!p || !at[2] || p->w != at[2]->w || p->h != at[2]->h)
             return;
     for (const Picture* p : { at[0], at[1], at[2], at[2] })
         rgb.insert(rgb.end(), p->rgb.begin(), p->rgb.end());
@@ -270,6 +282,11 @@ void WritePicture(uint64_t frame, const std::vector<Event>& events)
         fwrite(rgb.data(), 1, rgb.size(), f);
         fclose(f);
         ++g_files;
+        if (!cutscene)
+        {
+            ++g_playFiles;
+            g_lastPlay = frame;
+        }
     }
 }
 }   // namespace
@@ -311,6 +328,7 @@ void EndFrame(uint64_t frame, const Camera& camera, float innerX, int flow, bool
             fprintf(stderr, "[popin] cannot write %s: nothing will be reported\n", path.c_str());
         return f;
     }();
+    g_cutscene = cutscene;
     std::vector<Event> events;
     g_tracker.EndFrame(frame, camera, innerX, events);
     std::string scene;
@@ -370,7 +388,7 @@ void Pixels(uint64_t frame, const uint8_t* px, uint32_t w, uint32_t h)
         const uint64_t f = g_waiting.front().frame;
         if (f > g_lastPixels)
             break;
-        WritePicture(f, g_waiting);
+        WritePicture(f, g_waiting, g_cutscene);
         std::erase_if(g_waiting, [&](const Event& e) { return e.frame == f; });
     }
 }
