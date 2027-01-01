@@ -7,7 +7,7 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [1.7.1] - 2027-01-01
 
-A pre-release for Windows and macOS. The number follows Case Zero Recomp Forward 1.7.1.
+A pre-release for Windows, macOS, Linux and the Steam Deck. The number follows Case Zero Recomp Forward 1.7.1.
 
 - Short stalls, for example on a PC that is low on memory, no longer cut the sound. The game now keeps
   a tenth of a second of sound ready, so sounds play that much later than before.

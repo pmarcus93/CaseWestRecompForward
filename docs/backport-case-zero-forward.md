@@ -295,7 +295,7 @@ The most hand work: `window.cpp`, `settings.cpp`, `settings.h` and `ui_strings.*
 | **Later alphas** | 3.2 and 3.3, MetalFX (5.2), RecompLauncher support (9.6), the v1.6.0 items added 2026-12-28, fixes from player reports |
 | **1.6.1** | A pre-release, 2026-12-30, numbered after Case Zero's 1.6.1: what was done of the "later alphas" row, and the first Windows zip. Not in it: RecompLauncher support (9.6) |
 | **1.7.0** | A pre-release, 2026-12-31, numbered after Case Zero's 1.7.0. The first with RecompLauncher support (9.6) |
-| **1.7.1** | A pre-release, 2027-01-01, for Windows and macOS: the sound reserve and the smaller F6 panels |
+| **1.7.1** | A pre-release, 2027-01-01: the sound reserve and the smaller F6 panels |
 | **1.5.0** | Windows and Linux confirmed by players, and no serious bug open |
 
 ## Order
