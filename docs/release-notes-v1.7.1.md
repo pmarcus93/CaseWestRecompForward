@@ -15,7 +15,7 @@ v1.7.0 was tagged and drafted but not published, so the page says what is new si
 
 ---
 
-**Keep a copy of your saves.** Nobody has played this version from start to finish yet. If it does not work for you, please open an issue and use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2).
+**Keep a copy of your saves.** If it does not work for you, please open an issue and use the [original v1.1.2](https://github.com/wivi514/Dead_Rising_2_Case_West_Xenon_Recomp/releases/tag/v1.1.2).
 
 The number follows [Case Zero Recomp Forward](https://github.com/pmarcus93/CaseZeroRecompForward) 1.7.1, where many of these changes come from.
 
