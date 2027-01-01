@@ -13,8 +13,7 @@
 - **The photo camera on a keyboard**: hold right-click, press 2 or 3 to raise the camera, left-click
   to take the picture, and use 1/3 or the mouse wheel to zoom.
 
-You can also change the keys with a `kbmap.txt` file beside the `assets` folder.
-[The default map](../runtime/cpu/kbm_default_map.h) shows the format.
+You can also [change the keys](keyboard-map.md).
 
 ## Settings worth knowing
 

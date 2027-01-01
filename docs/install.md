@@ -35,7 +35,7 @@ If it does not work for you, please
 3. Open `CaseWestRecompForward.app`. Always keep it in the same folder as `assets`.
 
 **Windows:** open `cw_runtime.exe`. If Windows says it protected your PC, choose **More info**,
-then **Run anyway**.
+then **Run anyway**: the program is not signed.
 
 **Linux:** allow the AppImage to run (`chmod +x` on the file), then open it. From the `.tar.zst`,
 open `cw_runtime`.
