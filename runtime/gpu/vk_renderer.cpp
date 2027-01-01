@@ -33227,6 +33227,11 @@ float VkRenderer_WideFovFactor()
     return 1.0f;
 }
 
+bool VkRenderer_NarrowMode()
+{
+    return NarrowMode();
+}
+
 void VkRenderer_SavePipelineCache()
 {
     if (!g_active)

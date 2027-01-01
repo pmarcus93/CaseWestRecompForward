@@ -3996,7 +3996,50 @@ an actor moving. It does not report an object that disappears, and the pictures 
 The outlines are drawn on the fourth picture only. A first version drew them on the third, and a script that compared the
 pictures then found a change in every small box: its own outline.
 
-**Not found yet:** the helicopter, the jug and the box. DebugJump has four destinations, and `806_the_outpost` and
-`808_somethings_missing` are not among them, so those need a played session.
+**DebugJump has four destinations**, and `806_the_outpost` and `808_somethings_missing` are not among them. §84 says how
+they were reached. The jug is in `806_the_outpost`.
 
 `tools/popin_test.cpp`: 13 checks on made-up scenes.
+
+## §84: Cutscenes are culled to what the screen shows (this port's own), 2027-01-01
+
+Off 16:9 a cutscene shows its 16:9 frame whole and the scene goes on past it (§65, §82), but the title left out what is past
+it. §65 named that as not checked. So at 21:9 a jug on a water cooler, a guard's head and a watch appeared as they crossed the
+16:9 edge.
+
+`runtime/cpu/cine_cull.cpp` widens the planes of every view volume the title builds during a cutscene, and of the title
+screen's backdrop. The camera and the picture are not touched. It does nothing at 16:9 or in play, where
+`cpu/camera_fov.cpp` already widens the camera. `CW_NO_CINE_CULL=1` is the control.
+
+**Found from the outside in.** §83's detector knows the camera of a frame, so its planes are known too. They were searched for in
+guest memory (28 hits, seven copies of the same four planes), and hardware write watchpoints on the copies named
+`sub_82196DE0`, the copy operator of a 272-byte object. Its constructor is `sub_82749628`, with 12 callers. The file's header has
+the layout.
+
+**Measured**, headless, 30 fps cap. Reports with a position that start at the edge the screen shows past 16:9:
+
+| Cutscene | Shape | Before | After |
+|---|---|---|---|
+| `806_the_outpost` | 21:9 | 90 (the same build with the control) | 0 |
+| `808_somethings_missing` | 21:9 | 73 | 0 |
+| `809_waiting` | 21:9 | 33 | 0 |
+| `802_going_in` | 21:9 | 29 | 0 |
+| `807_the_mission` | 21:9 | 10 | 0 |
+| `801_ending_b` | 21:9 | 15 | 14 |
+| `806_the_outpost` | 16:10 | 20 (the control), at the top and bottom | 0 |
+
+* The 14 left in `801_ending_b`: the watch is not among them. The two largest were looked at, and are a leg and an arm that
+  move into the picture.
+* In `806_the_outpost` at 21:9 the middle of two matched frames correlates at 1.000 with the control, and a wall that was missing at the left
+  is there.
+* It draws about 5% more in that cutscene (548,654 against 523,091 scene draws over 2,400 frames). Frame time was not measured.
+* `popin_test`, `audio_reserve_test`, `present_pacing_test`, `refresh_caps_test`, `shown_frames_test` and `--smoke` pass. Only the
+  first has to do with this, and it tests the detector.
+
+**Reaching any cutscene.** `missions.txt` in `data/datafile.big` names the one that Case 1-1 opens with (`CinematicName`).
+A copy of the archive in `assets/game_mods/` with another name there makes DebugJump's first entry play it. Only the 32 KB chunk
+with the name was compressed again, with `tools/gen_pc_options.py`'s encoder. A cutscene whose level is not the safehouse plays
+without its surroundings: `802_going_in` has its actors on black.
+
+**Not checked:** the helicopters of `802_going_in`, for that reason. The other cutscenes, 32:9, a real ultrawide screen, macOS,
+Linux and the Steam Deck itself, and a person watching.

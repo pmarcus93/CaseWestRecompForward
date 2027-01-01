@@ -7,6 +7,8 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 - Fixed: on ultrawide screens, the title screen was zoomed in and lost a quarter of its height. It now shows the
   whole picture, with more of the scene at the sides. On 16:10 screens it no longer loses its sides.
+- Fixed: in cutscenes on ultrawide and 16:10 screens, objects and even heads popped in and out near the
+  edges of the picture. The game left out what a 16:9 screen would not show.
 
 ## [1.7.1] - 2027-01-01
 
