@@ -75,7 +75,7 @@ struct State
                                 // ExGetXConfigSetting(3,9)), so the pre-boot
                                 // launcher is its home (part 11, from CZ part 99).
     CzPadLayout padLayout = CzPadLayout::Auto;
-    bool perfPanel = false;
+    CzPerfPanel perfPanel = CzPerfPanel::Off;
     CzPanelCorner perfPanelCorner = CzPanelCorner::BottomLeft;   // top left is the health bar
     bool perfPanelWide = true;
     int perfPanelOpacity = 100;
@@ -186,7 +186,7 @@ void SaveLocked()
             "quick_camera=%d\n"   // 1 = the stick camera follows as quickly as at 60 fps
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
             "controller_layout=%d\n" // 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo
-            "perf_panel=%d\n"       // 1 = the frame graph and the CPU/GPU readings (F6)
+            "perf_panel=%d\n"       // (F6) 0 off, 2 frame rate, 3 and its graph, 1 and all readings
             "perf_panel_corner=%d\n" // 0 top left, 1 top right, 2 bottom left, 3 bottom right
             "perf_panel_wide=%d\n"   // 1 = the readings beside the graph, 0 = under it
             "perf_panel_opacity=%d\n" // its background: 50, 70 or 100 percent
@@ -196,7 +196,7 @@ void SaveLocked()
             now.fov, now.aspect, now.rtShadows, now.crowdLodX10,
             now.shadowBiasX100, now.metalfx,
             now.mouseSens, now.quickCamera ? 1 : 0,
-            now.language, int(now.padLayout), now.perfPanel ? 1 : 0,
+            now.language, int(now.padLayout), int(now.perfPanel),
             int(now.perfPanelCorner), now.perfPanelWide ? 1 : 0,
             now.perfPanelOpacity, now.metalHud ? 1 : 0);
     fclose(f);
@@ -301,7 +301,7 @@ void Settings_Load(const std::string& path)
         else if (!strcmp(key, "controller_layout") && v >= 0 && v <= 3)
             g_state.padLayout = CzPadLayout(v);
         else if (!strcmp(key, "perf_panel"))
-            g_state.perfPanel = v != 0;
+            g_state.perfPanel = v >= 0 && v <= 3 ? CzPerfPanel(v) : CzPerfPanel::Full;
         else if (!strcmp(key, "perf_panel_corner") && v >= 0 && v <= 3)
             g_state.perfPanelCorner = CzPanelCorner(v);
         else if (!strcmp(key, "perf_panel_wide"))
@@ -580,16 +580,16 @@ void Settings_SetLanguage(int id)
     SaveLocked();
 }
 
-bool Settings_PerfPanel()
+CzPerfPanel Settings_PerfPanel()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_state.perfPanel;
 }
 
-void Settings_SetPerfPanel(bool on)
+void Settings_SetPerfPanel(CzPerfPanel shown)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_state.perfPanel = on;
+    g_state.perfPanel = shown;
     SaveLocked();
 }
 

@@ -24,7 +24,8 @@ In the game, the settings menu is under **Help & Options**, then **Visuals**.
 - **Zombie Detail** can show zombies in full detail from further away than the Xbox did, and
   **Shadow Bias** keeps thin shadows that the original lost.
 - **Subtitles** can be in English, French, Italian, Spanish, Japanese or Korean.
-- **F6** turns the performance panel on and off.
+- **F6** shows the frame rate. Press it again to add the frame graph, again for the full performance
+  panel, and once more to turn it off.
 
 ## If something goes wrong
 

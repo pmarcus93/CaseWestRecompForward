@@ -3887,3 +3887,20 @@ In Case Zero, played with a Switch Pro Controller, a release was missed again an
 `docs/audio-reserve.md` is how it works, its switches, and what was checked.
 
 **Owed:** play with sound, lip sync in cutscenes, Windows and Linux.
+
+## §79: F6 can show only the frame rate, or it and its graph (Case Zero #117: `49abf35`), 2027-01-01
+
+| | |
+|---|---|
+| **Change** | F6 steps through the frame rate, the frame rate with its graph, the full panel, and off. The settings menu, the live panel (F5) and RecompLauncher offer the same choice |
+| **Saved file** | `perf_panel`: 0 off, 2 the frame rate, 3 with the graph, 1 the full panel. 1 was the only panel until v1.7.0, so a file saved then keeps what it had |
+| **Frame rate** | The two smaller sizes show the mean of the last second. The full panel's is over its graph's 300 frames |
+| **Readings** | CPU, GPU and memory are measured only while the full panel is shown. PANEL LAYOUT, which places them, is grey in the other sizes |
+| **Different here** | The panel still starts bottom left and side by side (§43). `tools/perf_panel_test.cpp`, which Case Zero does not have, now steps through the sizes |
+| **Files** | `runtime/host/{pacing_graph,perf_panel,settings,settings_menu,ui_strings,live_panel,window}.*`, `runtime/gpu/vk_renderer.cpp`, `recomplauncher.json`, `tools/{settings_menu,perf_panel}_test.cpp` |
+| **Guest addresses** | none |
+
+**Checked** on an M4 Pro: `settings_menu_test`, `perf_panel_test`, `perf_stats_test`, `check_recomplauncher.py` and `--smoke` pass.
+All three sizes were looked at in frame dumps, in runs without a window.
+
+**Owed:** the F6 key itself in a window, Windows and Linux.
