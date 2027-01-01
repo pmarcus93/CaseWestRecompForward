@@ -95,7 +95,9 @@ The configure step must say `CW_PPC_PLAIN: ... guest accesses, ... left volatile
 
 ## Check on the first build
 
-1. The packager's own checks pass. It warns if the program names a folder of the build PC.
+1. The packager's own checks pass. It refuses a program or DLL with a `C:\Users\...` path in it,
+   which would publish the builder's user name. Our own code no longer has one, so a refusal most likely means a
+   library that was built in a home folder: build it somewhere else.
 2. Unzip it in another account or on another PC, and install the game through the launcher.
 3. `cw_runtime.log`: late frames released at once, and no thread pinning with four or fewer performance cores.
 4. Sound with a DualSense on USB, and vibration.

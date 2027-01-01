@@ -161,14 +161,17 @@ foreach ($bin in Get-ChildItem $Stage -File | Where-Object { $_.Extension -in ".
 if ($missing) { Fail ($missing -join "; ") }
 Write-Host "    imports: $seen checked, none missing from the stage"
 
-# The Linux and Mac packagers refuse a file that names the builder's folders, because those
-# can hold an account name. Here it only warns until a Windows build has shown what is left.
-$exeText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $Stage "cw_runtime.exe")))
-foreach ($p in @($Root, $env:USERPROFILE) | Where-Object { $_ }) {
-    foreach ($q in @($p, $p.Replace("\", "/")) | Select-Object -Unique) {
-        if ($exeText.Contains($q)) { Write-Warning "cw_runtime.exe names the folder $q" }
-    }
+# NOBODY'S USER NAME IN A DOWNLOAD. A path compiled into a binary names the folder it was built in,
+# and Case Zero v1.5.1 shipped with C:\Users\<name>\... in its exe. runtime/CMakeLists.txt shortens ours; this
+# also catches a library built in a home folder. Dropping the zero bytes finds UTF-16 text too.
+$private = @()
+foreach ($bin in Get-ChildItem $Stage -File | Where-Object { $_.Extension -in ".exe", ".dll" }) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($bin.FullName)).Replace("`0", "")
+    $hit = [regex]::Match($text, "[A-Za-z]:[\\/]Users[\\/][\w .\\/+-]+", "IgnoreCase")
+    if ($hit.Success) { $private += "$($bin.Name) holds $($hit.Value)" }
 }
+if ($private) { Fail "a user folder is compiled in: $($private -join '; ')" }
+Write-Host "    paths: no user folder in any binary"
 
 # The pre-warm seed (part 85): pipeline keys from an operator playthrough, read only
 # when the player has no per-user key file yet — their first session. Header-checked
