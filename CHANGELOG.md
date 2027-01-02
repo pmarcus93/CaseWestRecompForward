@@ -5,6 +5,10 @@ Releases of **Case West Recomp Forward**, newest first. It continues from the
 
 ## [Unreleased]
 
+## [1.7.2] - 2027-01-02
+
+For Windows, macOS, Linux and the Steam Deck. The number follows Case Zero Recomp Forward 1.7.2.
+
 - Fixed: on ultrawide screens, the title screen was zoomed in and lost a quarter of its height. It now shows the
   whole picture, with more of the scene at the sides. On 16:10 screens it no longer loses its sides.
 - Fixed: in cutscenes on ultrawide and 16:10 screens, objects and even heads popped in and out near the
