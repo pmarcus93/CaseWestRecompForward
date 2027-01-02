@@ -130,6 +130,9 @@ int VkRenderer_RtUnavailableReason();
 // own 16:9 CULLING frustum covers the 21:9 view, and the renderer narrows the
 // projection back vertically. Depends only on settings/env, safe before init.
 float VkRenderer_WideFovFactor();
+
+// Taller than 16:9: the factor above is then of the height.
+bool VkRenderer_NarrowMode();
 // Cutscenes at a resolution wider than 16:9: true (the default) fills the width with what the
 // scene has beyond its authored frame, false shows that frame alone between black bars.
 // The projection is the same for both. For this run only; acts at the next frame. Any thread.
